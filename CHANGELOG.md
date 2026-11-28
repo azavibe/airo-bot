@@ -21,6 +21,13 @@ app and the desktop app share one version number. A release is tagged
   messages per visitor a day, per-address limits and a daily credit cap
   (all adjustable). Chats are kept for 90 days; only a keyed hash of a
   visitor's address is stored.
+- Front desk insights: each morning Airo posts the last day in the office
+  chat (visitors, chats, sign-ups, handovers, credits), what visitors asked
+  for and what held them back, and the questions it couldn't answer, with a
+  button to its facts. Visitors are asked one optional question once
+  ("what would make Airobot useful for you?"), never as a pop-up, and
+  people who signed up from a chat are asked what almost stopped them. The
+  answers show on the Front desk admin page.
 
 ### Changed
 - Visitors who aren't signed in can try the app instead of hitting "Sign in"

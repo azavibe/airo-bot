@@ -53,6 +53,13 @@ const STEP_LABELS: Record<string, string> = {
   first_task: 'First task done',
 };
 
+const SURVEY_LABELS: Record<string, string> = {
+  customers: 'Answering customers',
+  leads: 'Leads and sales',
+  invoices: 'Invoices and payments',
+  other: 'Something else',
+};
+
 const OUTCOME_LABELS: Record<Conversation['outcome'], string> = {
   signed_up: 'Signed up',
   handed_over: 'Wants a person',
@@ -280,12 +287,35 @@ export const FrontDeskAdmin: React.FC = () => {
       </div>
 
       {stats && stats.survey.length > 0 && (
-        <div className="space-y-1.5">
-          <h3 className="text-[11px] font-semibold text-neutral-300">What visitors said they need</h3>
+        <div className="space-y-2">
+          <h3 className="text-[11px] font-semibold text-neutral-300">What visitors said</h3>
+          <div className="flex flex-wrap gap-2">
+            {Object.entries(
+              stats.survey
+                .filter((a) => a.moment !== 'signup' && typeof a.answer === 'string')
+                .reduce<Record<string, number>>((acc, a) => {
+                  const key = String(a.answer);
+                  acc[key] = (acc[key] ?? 0) + 1;
+                  return acc;
+                }, {})
+            )
+              .sort((x, y) => y[1] - x[1])
+              .map(([answer, count]) => (
+                <span key={answer} className="px-2.5 py-1 rounded-full border border-white/10 text-[11px] text-neutral-300">
+                  {SURVEY_LABELS[answer] ?? answer} <span className="text-white">{count}</span>
+                </span>
+              ))}
+          </div>
           <ul className="text-[11px] text-neutral-400 space-y-0.5">
-            {stats.survey.slice(0, 20).map((answer, i) => (
-              <li key={i}>{String(answer.answer ?? answer.text ?? JSON.stringify(answer))}</li>
-            ))}
+            {stats.survey
+              .filter((a) => typeof a.text === 'string' && a.text)
+              .slice(0, 20)
+              .map((a, i) => (
+                <li key={i}>
+                  <span className="text-neutral-500">{a.moment === 'signup' ? 'Almost stopped them: ' : 'Would use it for: '}</span>
+                  {String(a.text)}
+                </li>
+              ))}
           </ul>
         </div>
       )}

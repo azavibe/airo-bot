@@ -427,7 +427,17 @@ const words: Dictionary = {
   "Want this for your business?": "Хотите такое для своего бизнеса?",
   "Your office is set up from this chat, so you won’t be asked twice.": "Офис настроится по этому чату, так что спрашивать дважды не придётся.",
   "{name} is writing…": "{name} пишет…",
-  "{name} is an AI. Chats are kept for {days} days to improve Airobot.": "{name} — это ИИ. Переписка хранится {days} дней, чтобы улучшать Airobot."
+  "{name} is an AI. Chats are kept for {days} days to improve Airobot.": "{name} — это ИИ. Переписка хранится {days} дней, чтобы улучшать Airobot.",
+  "Answering customers": "Отвечать клиентам",
+  "Leads and sales": "Лиды и продажи",
+  "Invoices and payments": "Счета и оплаты",
+  "Something else": "Другое",
+  "One question": "Один вопрос",
+  "Thanks, that helps.": "Спасибо, это поможет.",
+  "Before you go: what would make Airobot useful for you?": "Пока вы не ушли: что сделало бы Airobot полезным для вас?",
+  "What would you use it for?": "Для чего бы вы его использовали?",
+  "Welcome! One question, if you have a second: what almost stopped you from signing up?": "Добро пожаловать! Один вопрос, если есть секунда: что чуть не остановило вас от регистрации?",
+  "Optional": "Необязательно"
 };
 
 export default words;

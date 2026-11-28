@@ -427,7 +427,17 @@ const words: Dictionary = {
   "Want this for your business?": "Quer isso para o seu negócio?",
   "Your office is set up from this chat, so you won’t be asked twice.": "Seu escritório é configurado a partir desta conversa, então ninguém vai perguntar duas vezes.",
   "{name} is writing…": "{name} está escrevendo…",
-  "{name} is an AI. Chats are kept for {days} days to improve Airobot.": "{name} é uma IA. As conversas ficam guardadas por {days} dias para melhorar o Airobot."
+  "{name} is an AI. Chats are kept for {days} days to improve Airobot.": "{name} é uma IA. As conversas ficam guardadas por {days} dias para melhorar o Airobot.",
+  "Answering customers": "Atender clientes",
+  "Leads and sales": "Leads e vendas",
+  "Invoices and payments": "Faturas e pagamentos",
+  "Something else": "Outra coisa",
+  "One question": "Uma pergunta",
+  "Thanks, that helps.": "Obrigado, isso ajuda.",
+  "Before you go: what would make Airobot useful for you?": "Antes de ir: o que tornaria o Airobot útil para você?",
+  "What would you use it for?": "Para que você usaria?",
+  "Welcome! One question, if you have a second: what almost stopped you from signing up?": "Boas-vindas! Uma pergunta, se tiver um segundo: o que quase impediu você de se cadastrar?",
+  "Optional": "Opcional"
 };
 
 export default words;

@@ -130,6 +130,10 @@ pub async fn run_daily_plan_loop(state: AppState) {
             Ok(n) => tracing::info!(rows = n, "front desk: old visitor data removed"),
             Err(error) => tracing::warn!(?error, "front desk retention failed"),
         }
+        // ...and posts its morning digest in the office chat.
+        if let Err(error) = crate::front_desk::run_digest(&state, false).await {
+            tracing::warn!(?error, "front desk digest failed");
+        }
         // Opt-in check-ins and the Monday report share this loop.
         match super::goals::run_due_check_ins(&state).await {
             Ok(0) => {}
