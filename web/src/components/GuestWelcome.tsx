@@ -1,11 +1,19 @@
 import React from 'react';
-import { useT } from '../i18n';
+import { msg, useT } from '../i18n';
 import { PageHeader } from './PageHeader';
 
 // What people who aren't signed in see. Each page says what it is for and
 // shows an example, instead of only asking them to sign in. One button
 // starts (the sign-in link makes the account), a second is for people who
 // already have one.
+
+/** What a guest can ask for in one tap; each is something the bots do today. */
+export const GUEST_EXAMPLES = [
+  msg('Answer my customers on WhatsApp'),
+  msg('Keep track of my leads and follow up'),
+  msg('Send invoices and remind people who haven’t paid'),
+  msg('Plan this week’s social media posts'),
+];
 
 /** Opens sign-in: 'start' for someone new, 'signin' for an existing account. */
 export type OpenAuth = (intent: 'start' | 'signin') => void;

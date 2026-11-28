@@ -418,7 +418,16 @@ const words: Dictionary = {
   "A playbook is the steps for a job, like handling a new order. Bots follow it, and each run teaches them to do it better.": "Сценарий — это шаги для задачи, например для нового заказа. Боты следуют ему, и каждый запуск учит их делать лучше.",
   "New order": "Новый заказ",
   "Example": "Пример",
-  "Your offices and their rooms show up here. Each office is one business, with its own bots and apps.": "Здесь появятся ваши офисы и их комнаты. Каждый офис — это отдельный бизнес со своими ботами и приложениями."
+  "Your offices and their rooms show up here. Each office is one business, with its own bots and apps.": "Здесь появятся ваши офисы и их комнаты. Каждый офис — это отдельный бизнес со своими ботами и приложениями.",
+  "AI": "ИИ",
+  "Hi, I’m {name}, an AI. Tell me what your business does and I’ll show you how Airobot could take work off your plate.": "Привет, я {name}, ИИ. Расскажите, чем занимается ваш бизнес, и я покажу, какую работу Airobot может взять на себя.",
+  "Airobot team": "Команда Airobot",
+  "Helpful": "Полезно",
+  "Not helpful": "Бесполезно",
+  "Want this for your business?": "Хотите такое для своего бизнеса?",
+  "Your office is set up from this chat, so you won’t be asked twice.": "Офис настроится по этому чату, так что спрашивать дважды не придётся.",
+  "{name} is writing…": "{name} пишет…",
+  "{name} is an AI. Chats are kept for {days} days to improve Airobot.": "{name} — это ИИ. Переписка хранится {days} дней, чтобы улучшать Airobot."
 };
 
 export default words;

@@ -159,6 +159,16 @@ pub fn whatsapp_verify_token(number_id: uuid::Uuid) -> String {
     to_hex(&mac.finalize().into_bytes())
 }
 
+/// A front-desk visitor's IP address, kept only as this keyed hash: it
+/// counts messages per address for the daily limit and can't be turned
+/// back into the address without the server's key.
+pub fn visitor_ip_hash(ip: &str) -> String {
+    use hmac::Mac;
+    let mut mac = derived_mac("visitor-ip-v1");
+    mac.update(ip.trim().as_bytes());
+    to_hex(&mac.finalize().into_bytes())
+}
+
 pub fn verify_whatsapp_token(number_id: uuid::Uuid, token: &str) -> bool {
     use hmac::Mac;
     let Some(bytes) = from_hex(token.trim()) else {

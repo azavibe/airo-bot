@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   X,
 } from 'lucide-react';
+import { FrontDeskAdmin } from './FrontDeskAdmin';
 
 interface AdminUser {
   id: string;
@@ -261,6 +262,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ bottomDock, embedded = fal
             })}
           </div>
         </section>
+
+        <FrontDeskAdmin />
 
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
           {/* People */}

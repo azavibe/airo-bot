@@ -7,6 +7,21 @@ app and the desktop app share one version number. A release is tagged
 
 ## Unreleased
 
+### Added
+- **Airo, the front desk.** People who aren't signed in can chat with Airo,
+  a sales bot that answers from an office the platform admin chooses (its
+  profile and documents), with the server's AI key. Airo asks what the
+  business does, says honestly whether Airobot fits, and shows a Get
+  started card when it does; after sign-up, office setup opens already
+  filled in from the chat. Every conversation shows in that office's
+  Website room, and a handover request is posted in its office chat.
+  Settings → Admin → Front desk switches it on and shows the funnel (visit,
+  chat, Get started, sign-up, office, first task), credits per sign-up and
+  every conversation with its ratings. Limits come before any AI call: 20
+  messages per visitor a day, per-address limits and a daily credit cap
+  (all adjustable). Chats are kept for 90 days; only a keyed hash of a
+  visitor's address is stored.
+
 ### Changed
 - Visitors who aren't signed in can try the app instead of hitting "Sign in"
   everywhere. The chat explains what the bots do and offers example

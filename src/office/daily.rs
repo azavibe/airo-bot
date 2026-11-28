@@ -124,6 +124,12 @@ pub async fn run_daily_plan_loop(state: AppState) {
             Ok(n) => tracing::info!(offices = n, "daily plans started"),
             Err(error) => tracing::warn!(?error, "daily plan tick failed"),
         }
+        // The front desk forgets visitors' messages after 90 days.
+        match crate::front_desk::forget_old(&state.pool).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(rows = n, "front desk: old visitor data removed"),
+            Err(error) => tracing::warn!(?error, "front desk retention failed"),
+        }
         // Opt-in check-ins and the Monday report share this loop.
         match super::goals::run_due_check_ins(&state).await {
             Ok(0) => {}

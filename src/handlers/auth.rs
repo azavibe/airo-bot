@@ -208,6 +208,8 @@ pub async fn callback(
     let raw_session = auth::create_session(&mut *tx, user.id, user_agent, ip.as_deref()).await?;
     tx.commit().await?;
     crate::office::ensure_starter_bots_logged(&state.pool, user.id).await;
+    // A website visitor who signs up: the front desk's funnel follows them.
+    crate::front_desk::link_visitor(&state.pool, &headers, user.id).await;
     let secure = state.config.app_base_url.starts_with("https");
     let jar = CookieJar::new().add(auth::build_session_cookie(raw_session, secure));
 
@@ -349,7 +351,7 @@ pub async fn logout(
     }
 }
 
-pub(super) fn client_ip(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn client_ip(headers: &HeaderMap) -> Option<String> {
     headers
         .get("x-forwarded-for")
         .and_then(|v| v.to_str().ok())
@@ -613,6 +615,8 @@ pub async fn dev_login(
     let raw_session = auth::create_session(&mut *tx, user.id, user_agent, ip.as_deref()).await?;
     tx.commit().await?;
     crate::office::ensure_starter_bots_logged(&state.pool, user.id).await;
+    // A website visitor who signs up: the front desk's funnel follows them.
+    crate::front_desk::link_visitor(&state.pool, &headers, user.id).await;
 
     let secure = state.config.app_base_url.starts_with("https");
     let jar = jar.add(auth::build_session_cookie(raw_session, secure));
@@ -751,6 +755,8 @@ pub async fn qr_callback(
     let raw_session = auth::create_session(&mut *tx, user.id, user_agent, ip.as_deref()).await?;
     tx.commit().await?;
     crate::office::ensure_starter_bots_logged(&state.pool, user.id).await;
+    // A website visitor who signs up: the front desk's funnel follows them.
+    crate::front_desk::link_visitor(&state.pool, &headers, user.id).await;
 
     let secure = state.config.app_base_url.starts_with("https");
     let jar = CookieJar::new().add(auth::build_session_cookie(raw_session, secure));
