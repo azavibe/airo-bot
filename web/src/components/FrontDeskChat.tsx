@@ -1,6 +1,6 @@
-import React, { useEffect, useRef } from 'react';
-import { ThumbsUp, ThumbsDown, ArrowRight } from 'lucide-react';
-import { useT } from '../i18n';
+import React, { useEffect, useRef, useState } from 'react';
+import { ThumbsUp, ThumbsDown, ArrowRight, X } from 'lucide-react';
+import { msg, useT } from '../i18n';
 import { Markdown } from '../utils/markdown';
 import { BotAvatar } from './BotAvatar';
 import { MobileMenuButton } from './PageHeader';
@@ -20,11 +20,12 @@ export const FrontDeskChat: React.FC<{
 }> = ({ desk, onUseExample, onAuth, bottomDock }) => {
   const t = useT();
   const end = useRef<HTMLDivElement>(null);
+  const started = desk.messages.length > 0;
+  const airoReplies = desk.messages.filter((m) => m.from === 'airo').length;
+  const survey = useSurvey(airoReplies, desk.messages.length);
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [desk.messages.length, desk.waiting]);
-
-  const started = desk.messages.length > 0;
+  }, [desk.messages.length, desk.waiting, survey.open, survey.thanks]);
 
   return (
     <div className="w-full h-full flex flex-col overflow-hidden">
@@ -151,6 +152,17 @@ export const FrontDeskChat: React.FC<{
             );
           })}
 
+          {survey.open && (
+            <SurveyCard
+              onAnswer={(answer, text) => {
+                desk.event('survey_answer', { moment: 'chat', answer, ...(text ? { text } : {}) });
+                survey.answered();
+              }}
+              onClose={survey.dismiss}
+              thanks={survey.thanks}
+            />
+          )}
+
           {desk.waiting && (
             <div className="mt-6" aria-live="polite">
               <div className="text-[12px] font-semibold text-neutral-100 mb-1">{desk.name}</div>
@@ -171,6 +183,121 @@ export const FrontDeskChat: React.FC<{
           {t('{name} is an AI. Chats are kept for {days} days to improve Airobot.', { name: desk.name, days: desk.keepDays })}
         </p>
       </div>
+    </div>
+  );
+};
+
+// The one survey question: once per visitor (this browser), never a
+// pop-up. After Airo has replied at least twice and the visitor has been
+// quiet for a minute with the page in view, a card asks what would make
+// Airobot useful.
+const SURVEY_KEY = 'airobot.desk-survey';
+const QUIET_MS = 60_000;
+
+const SURVEY_CHOICES: [string, string][] = [
+  ['customers', msg('Answering customers')],
+  ['leads', msg('Leads and sales')],
+  ['invoices', msg('Invoices and payments')],
+  ['other', msg('Something else')],
+];
+
+function shownBefore(): boolean {
+  try {
+    return localStorage.getItem(SURVEY_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function remember() {
+  try {
+    localStorage.setItem(SURVEY_KEY, '1');
+  } catch {
+    // Without storage it may be asked again in a new visit; harmless.
+  }
+}
+
+function useSurvey(airoReplies: number, messages: number) {
+  const [open, setOpen] = useState(false);
+  const [thanks, setThanks] = useState(false);
+  const done = useRef(shownBefore());
+  useEffect(() => {
+    if (done.current || open || airoReplies < 2) return;
+    const timer = window.setTimeout(() => {
+      if (document.visibilityState !== 'visible' || done.current) return;
+      done.current = true;
+      remember();
+      setOpen(true);
+    }, QUIET_MS);
+    return () => window.clearTimeout(timer);
+  }, [airoReplies, messages, open]);
+  return {
+    open,
+    thanks,
+    answered: () => {
+      setThanks(true);
+      window.setTimeout(() => setOpen(false), 2500);
+    },
+    dismiss: () => setOpen(false),
+  };
+}
+
+const SurveyCard: React.FC<{
+  onAnswer: (answer: string, text?: string) => void;
+  onClose: () => void;
+  thanks: boolean;
+}> = ({ onAnswer, onClose, thanks }) => {
+  const t = useT();
+  const [other, setOther] = useState<string | null>(null);
+  return (
+    <div className="mt-6 glass-card p-4 space-y-3 border-white/15" role="group" aria-label={t('One question')}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="text-[13px] font-semibold text-white">
+          {thanks ? t('Thanks, that helps.') : t('Before you go: what would make Airobot useful for you?')}
+        </div>
+        <button type="button" onClick={onClose} aria-label={t('Close')} className="text-neutral-500 hover:text-white p-0.5">
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+      {!thanks &&
+        (other === null ? (
+          <div className="flex flex-wrap gap-2">
+            {SURVEY_CHOICES.map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => (key === 'other' ? setOther('') : onAnswer(key))}
+                className="px-3 py-1.5 rounded-full border border-white/10 text-[12px] text-neutral-200 hover:text-white hover:border-white/25 transition-colors"
+              >
+                {t(label)}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (other.trim()) onAnswer('other', other.trim().slice(0, 500));
+            }}
+          >
+            <input
+              autoFocus
+              value={other}
+              onChange={(e) => setOther(e.target.value)}
+              maxLength={500}
+              placeholder={t('What would you use it for?')}
+              className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[12px] text-white outline-none focus:border-white/30"
+            />
+            <button
+              type="submit"
+              disabled={!other.trim()}
+              className="px-3 py-1.5 rounded-full bg-accent text-accent-fg text-[12px] font-semibold disabled:opacity-40"
+            >
+              {t('Send')}
+            </button>
+          </form>
+        ))}
     </div>
   );
 };

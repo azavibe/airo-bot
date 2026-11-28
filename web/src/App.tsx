@@ -22,6 +22,7 @@ import { MobileNavContext } from './components/PageHeader';
 import { keepGuestDraft, takeGuestDraft } from './utils/guestDraft';
 import { takeHandoff, useFrontDesk } from './state/frontDesk';
 import { FrontDeskChat } from './components/FrontDeskChat';
+import { SignupQuestion, signupQuestionAsked } from './components/SignupQuestion';
 import { Theme, applyTheme, cacheTheme, loadCachedTheme, normalizeTheme, reapplyTheme, watchSystemMode, DEFAULT_THEME } from './utils/theme';
 import { VoiceSettings, loadVoiceSettings, speak } from './utils/voice';
 import {
@@ -282,6 +283,8 @@ export const App: React.FC = () => {
   // TODO(air): it is put back, not sent, so following an email link never
   // spends credits by itself; sending it would save one tap.
   const handedOff = React.useRef(false);
+  // Someone who came through Airo gets one optional question after setup.
+  const [askAfterSignup, setAskAfterSignup] = useState(false);
   useEffect(() => {
     if (!userProfile?.authenticated || offices.length === 0 || handedOff.current) return;
     handedOff.current = true;
@@ -295,6 +298,7 @@ export const App: React.FC = () => {
         });
         setOnboardTarget({ mode: 'setup', office: primary });
         setIsOnboardOpen(true);
+        if (!signupQuestionAsked()) setAskAfterSignup(true);
       } else if (draft) {
         setComposerText(draft);
         setActiveTab('chat');
@@ -1774,6 +1778,8 @@ export const App: React.FC = () => {
           </div>
         )}
       </div>
+
+      {askAfterSignup && !isOnboardOpen && <SignupQuestion onDone={() => setAskAfterSignup(false)} />}
 
       {/* Action feedback toast */}
       {notice && (

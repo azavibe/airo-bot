@@ -984,6 +984,238 @@ async fn office_note(state: &AppState, desk: &Desk, text: &str) {
     }
 }
 
+// --------------------------------------------------------------- digest
+
+/// Visitors' messages the digest reads, at most (characters).
+const DIGEST_TEXT: usize = 6_000;
+/// Questions Airo couldn't answer, listed at most.
+const DIGEST_MISSED: usize = 5;
+
+/// Once a day, from 8 in the morning in the office's time: the last 24
+/// hours at the front desk, posted in the office chat by Airo. The
+/// numbers, what visitors asked for and what held them back (one AI call
+/// over their messages), and the questions Airo couldn't answer (a
+/// handover or a thumbs-down), with a button to Airo's facts (the office's
+/// documents). Nothing is posted on a day without chats. `any_hour` skips
+/// the morning check (tests); it is still once a day.
+pub async fn run_digest(state: &AppState, any_hour: bool) -> Result<bool, sqlx::Error> {
+    let pool = &state.pool;
+    let s = settings(pool).await;
+    let (Some(office), Some(agent), Some(room)) = (s.office_id, s.agent_id, s.room_id) else {
+        return Ok(false);
+    };
+    if !s.enabled {
+        return Ok(false);
+    }
+    let local: Option<(chrono::NaiveDate, f64)> = sqlx::query_as(
+        "SELECT ((now() AT TIME ZONE 'UTC') + make_interval(mins => utc_offset_minutes))::date,
+                EXTRACT(HOUR FROM (now() AT TIME ZONE 'UTC') + make_interval(mins => utc_offset_minutes))::float8
+         FROM workspaces WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(office)
+    .fetch_optional(pool)
+    .await?;
+    let Some((today, hour)) = local else {
+        return Ok(false);
+    };
+    if !any_hour && hour < 8.0 {
+        return Ok(false);
+    }
+    let done_on: Option<String> =
+        sqlx::query_scalar("SELECT value FROM app_settings WHERE key = 'front_desk_digest_on'")
+            .fetch_optional(pool)
+            .await?;
+    if done_on.as_deref() == Some(today.to_string().as_str()) {
+        return Ok(false);
+    }
+    let mut tx = pool.begin().await?;
+    put_setting(&mut tx, "front_desk_digest_on", &today.to_string()).await?;
+    tx.commit().await?;
+
+    let (visits, chats, signups, handovers): (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT
+           COUNT(DISTINCT visitor_id) FILTER (WHERE kind = 'visit'),
+           COUNT(DISTINCT visitor_id) FILTER (WHERE kind = 'chat_started'),
+           COUNT(*) FILTER (WHERE kind = 'signed_up'),
+           COUNT(*) FILTER (WHERE kind = 'handover')
+         FROM visitor_events WHERE created_at > now() - interval '1 day'",
+    )
+    .fetch_one(pool)
+    .await?;
+    let active: i64 = sqlx::query_scalar(
+        "SELECT COUNT(DISTINCT visitor_id) FROM visitor_messages
+         WHERE sent_by = 'visitor' AND created_at > now() - interval '1 day'",
+    )
+    .fetch_one(pool)
+    .await?;
+    if active == 0 {
+        return Ok(false);
+    }
+    let credits: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(credits_charged), 0)::BIGINT FROM credit_ledger
+         WHERE agent_id = $1 AND created_at > now() - interval '1 day'",
+    )
+    .bind(agent)
+    .fetch_one(pool)
+    .await?;
+
+    // What visitors wrote, one conversation after another, capped.
+    let lines: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT visitor_id, body FROM visitor_messages
+         WHERE sent_by = 'visitor' AND deleted_at IS NULL AND created_at > now() - interval '1 day'
+         ORDER BY visitor_id, created_at LIMIT 500",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut text = String::new();
+    let mut last: Option<Uuid> = None;
+    for (visitor, body) in lines {
+        if last != Some(visitor) {
+            text.push_str("\n---\n");
+            last = Some(visitor);
+        }
+        let line: String = body.chars().take(300).collect();
+        if text.len() + line.len() > DIGEST_TEXT {
+            break;
+        }
+        text.push_str(&line);
+        text.push('\n');
+    }
+
+    // Questions Airo couldn't answer: the visitor's message before a
+    // thumbs-down reply, and the message that asked for a person.
+    let missed: Vec<String> = sqlx::query_scalar(
+        "SELECT q.body FROM visitor_messages a
+         JOIN LATERAL (SELECT body FROM visitor_messages p
+                       WHERE p.visitor_id = a.visitor_id AND p.sent_by = 'visitor'
+                         AND p.created_at <= a.created_at AND p.deleted_at IS NULL
+                       ORDER BY p.created_at DESC LIMIT 1) q ON true
+         WHERE a.sent_by = 'airo' AND a.created_at > now() - interval '1 day'
+           AND (a.rating = -1 OR EXISTS (
+                 SELECT 1 FROM visitor_events e
+                 WHERE e.visitor_id = a.visitor_id AND e.kind = 'handover'
+                   AND e.created_at BETWEEN a.created_at - interval '1 minute' AND a.created_at + interval '1 minute'))
+         ORDER BY a.created_at DESC LIMIT $1",
+    )
+    .bind(DIGEST_MISSED as i64)
+    .fetch_all(pool)
+    .await?;
+
+    let mut note = format!(
+        "**The front desk, last 24 hours:** {visits} visitors, {chats} started a chat, {signups} signed up, {handovers} asked for a person. {credits} credits spent."
+    );
+    match summary(state, office, agent, &text).await {
+        Ok(summary) if !summary.trim().is_empty() => {
+            note.push_str("\n\n");
+            note.push_str(summary.trim());
+        }
+        Ok(_) => {}
+        Err(why) => tracing::warn!(why, "the front desk digest has no summary"),
+    }
+    if !missed.is_empty() {
+        note.push_str("\n\n**Airo couldn't answer:**");
+        for q in &missed {
+            note.push_str(&format!(
+                "\n- \"{}\"",
+                q.chars().take(200).collect::<String>().replace('\n', " ")
+            ));
+        }
+        note.push_str("\nAdd the answers to Airo's facts (this office's documents) and it will know next time.");
+    }
+    let desk = Desk {
+        office,
+        agent,
+        room,
+        settings: s,
+    };
+    let owner: Option<Uuid> =
+        sqlx::query_scalar("SELECT owner_user_id FROM workspaces WHERE id = $1")
+            .bind(office)
+            .fetch_optional(pool)
+            .await?;
+    let Some(owner) = owner else {
+        return Ok(false);
+    };
+    match crate::office::group::ensure_office_chat(pool, owner, desk.office).await {
+        Ok(chat) => {
+            crate::handlers::threads::insert_bot_note(
+                pool,
+                &state.note_sender,
+                chat,
+                desk.agent,
+                &note,
+                Some(json!([
+                    { "label": "Open Airo's facts", "kind": "open", "target": "documents" },
+                    { "label": "Open Website room", "kind": "open", "target": format!("room:{}", desk.room) }
+                ])),
+            )
+            .await;
+            Ok(true)
+        }
+        Err(error) => {
+            tracing::warn!(?error, "no office chat for the front desk digest");
+            Ok(false)
+        }
+    }
+}
+
+/// What visitors asked for and what held them back, from their messages.
+async fn summary(
+    state: &AppState,
+    office: Uuid,
+    agent: Uuid,
+    messages: &str,
+) -> Result<String, &'static str> {
+    let system = "You read what website visitors wrote to a sales assistant in one day (each conversation starts with ---). \
+                  Write two short lists in plain text, without headings other than the two given:\n\
+                  Asked for: up to three things visitors wanted, most common first, each with how many visitors (e.g. \"WhatsApp replies (4)\").\n\
+                  Held back by: up to three reasons visitors hesitated or objected, each with a count; write \"nothing stood out\" if none.\n\
+                  Never quote names, emails or phone numbers.";
+    let prompt = format!("The messages:\n{messages}");
+    if let Some(ai) = state.local_ai.clone() {
+        return ai(crate::local::LocalAiRequest {
+            system: system.to_string(),
+            prompt,
+            engine: None,
+            model: None,
+            web: false,
+        })
+        .await
+        .map_err(|_| "no answer");
+    }
+    let key = state
+        .config
+        .openrouter_api_key
+        .clone()
+        .filter(|k| !k.trim().is_empty())
+        .ok_or("no AI")?;
+    let model = settings(&state.pool).await.model;
+    let proposal = crate::office::budget_gate::ActionProposal {
+        provider: "openrouter".into(),
+        model_or_tool: model.clone(),
+        estimated_credits: TURN_CREDITS * 4,
+        raw_cost_micros: 320,
+        requires_manual_approval: false,
+        action_type: "front_desk_digest".into(),
+    };
+    let gate = crate::office::budget_gate::check_and_deduct(
+        &state.pool,
+        office,
+        &proposal,
+        None,
+        true,
+        crate::office::budget_gate::Spender::new(office, Some(agent)),
+    )
+    .await
+    .map_err(|_| "no credits")?;
+    if !gate.passed {
+        return Err("no credits");
+    }
+    crate::openrouter::call_openrouter(&key, &model, system, &prompt)
+        .await
+        .map_err(|_| "no answer")
+}
+
 // ------------------------------------------------------------ retention
 
 /// Removes what is older than 90 days: message text (the rows stay,

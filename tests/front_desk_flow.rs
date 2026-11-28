@@ -64,6 +64,13 @@ fn scripted_ai(calls: Arc<AtomicUsize>) -> airobot::local::LocalAi {
         let calls = calls.clone();
         Box::pin(async move {
             calls.fetch_add(1, Ordering::SeqCst);
+            // The morning digest's summary.
+            if req.system.contains("You read what website visitors wrote") {
+                assert!(req.prompt.contains("bakery"));
+                return Ok(
+                    "Asked for: WhatsApp replies (1)\nHeld back by: nothing stood out".to_string(),
+                );
+            }
             assert!(req
                 .system
                 .contains("You are Airo, the AI front desk of Airobot HQ"));
@@ -676,4 +683,74 @@ async fn visitor_text_is_forgotten_after_90_days(pool: PgPool) {
             .await
             .expect("events");
     assert_eq!(events, 1);
+}
+
+#[sqlx::test]
+async fn the_morning_digest_reports_the_day_once(pool: PgPool) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let state = desk_state(pool.clone(), calls.clone());
+    let (_admin, office, _) = open_desk(&state, json!({})).await;
+
+    // Nothing to report on a quiet day.
+    assert!(!airobot::front_desk::run_digest(&state, true)
+        .await
+        .expect("digest"));
+    sqlx::query("DELETE FROM app_settings WHERE key = 'front_desk_digest_on'")
+        .execute(&pool)
+        .await
+        .expect("reset");
+
+    let ana = arrive(&state, "203.0.113.5").await;
+    let first = say(
+        &state,
+        &ana,
+        "203.0.113.5",
+        "We run a bakery and miss WhatsApp messages",
+    )
+    .await;
+    say(
+        &state,
+        &ana,
+        "203.0.113.5",
+        "Do you work with my till? Let me talk to a person",
+    )
+    .await;
+    let id = first["reply_id"].as_str().expect("reply id");
+    let res = send_with_state(
+        state.clone(),
+        visitor_request(
+            "POST",
+            &format!("/api/front-desk/messages/{id}/rating"),
+            json!({ "rating": -1 }),
+            Some(&ana),
+            "203.0.113.5",
+        ),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK);
+
+    assert!(airobot::front_desk::run_digest(&state, true)
+        .await
+        .expect("digest"));
+    let digest: String = sqlx::query_scalar(
+        "SELECT n.body FROM notes n JOIN threads t ON t.id = n.thread_id
+         WHERE t.workspace_id = $1 AND n.body LIKE '**The front desk, last 24 hours:**%'",
+    )
+    .bind(office)
+    .fetch_one(&pool)
+    .await
+    .expect("the digest note");
+    assert!(
+        digest.contains("1 visitors, 1 started a chat, 0 signed up, 1 asked for a person"),
+        "{digest}"
+    );
+    assert!(digest.contains("Asked for: WhatsApp replies (1)"));
+    assert!(digest.contains("Airo couldn't answer:"));
+    assert!(digest.contains("\"We run a bakery and miss WhatsApp messages\""));
+    assert!(digest.contains("\"Do you work with my till? Let me talk to a person\""));
+
+    // Once a day.
+    assert!(!airobot::front_desk::run_digest(&state, true)
+        .await
+        .expect("digest"));
 }
