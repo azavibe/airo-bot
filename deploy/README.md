@@ -103,6 +103,18 @@ admin**, so sign in yourself before telling anyone the address.
 If the certificate isn't issued, check `docker compose logs caddy`: nearly
 always the DNS record hasn't spread yet, or port 80/443 is blocked.
 
+## The front desk (optional)
+
+With `OPENROUTER_API_KEY` set, people who aren't signed in can chat with
+**Airo**, a sales bot that answers from one of your offices. Sign in as the
+admin, open **Settings → Admin → Front desk**, choose the office, and switch
+it on. Then put what Airo may tell visitors in that office's profile or
+documents: [`docs/front-desk-facts.md`](../docs/front-desk-facts.md) is a
+starting text. Every chat shows in the office's Website room, and the same
+page shows the funnel from visit to sign-up. A daily credit cap and
+per-visitor limits keep the cost bounded; visitors' chats are removed after
+90 days.
+
 ## Secure connection
 
 What you get without extra setup:

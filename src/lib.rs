@@ -6,6 +6,7 @@ pub mod crypto;
 pub mod db;
 pub mod email;
 pub mod error;
+pub mod front_desk;
 pub mod handlers;
 pub mod idempotency;
 pub mod local;
@@ -660,6 +661,32 @@ pub fn app(state: AppState) -> Router {
         .route(
             "/whatsapp/{office}/webhook",
             get(whatsapp::verify).post(whatsapp::webhook),
+        )
+        // The front desk: Airo answers visitors who aren't signed in.
+        .route("/api/front-desk", get(front_desk::status))
+        .route("/api/front-desk/visit", post(front_desk::visit))
+        .route(
+            "/api/front-desk/messages",
+            get(front_desk::messages).post(front_desk::send),
+        )
+        .route(
+            "/api/front-desk/messages/{id}/rating",
+            post(front_desk::rate),
+        )
+        .route("/api/front-desk/events", post(front_desk::record_event))
+        .route("/api/front-desk/handoff", get(front_desk::handoff))
+        .route(
+            "/api/admin/front-desk",
+            get(front_desk::admin_get).post(front_desk::admin_set),
+        )
+        .route("/api/admin/front-desk/stats", get(front_desk::admin_stats))
+        .route(
+            "/api/admin/front-desk/conversations",
+            get(front_desk::admin_conversations),
+        )
+        .route(
+            "/api/admin/front-desk/conversations/{visitor}",
+            get(front_desk::admin_conversation),
         )
         // Desktop and cloud sync (issue #28): the cloud's side...
         .route(

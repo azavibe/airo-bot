@@ -20,6 +20,8 @@ import { Bell, X, Check } from 'lucide-react';
 import { startUpdateChecks } from './state/updates';
 import { MobileNavContext } from './components/PageHeader';
 import { keepGuestDraft, takeGuestDraft } from './utils/guestDraft';
+import { takeHandoff, useFrontDesk } from './state/frontDesk';
+import { FrontDeskChat } from './components/FrontDeskChat';
 import { Theme, applyTheme, cacheTheme, loadCachedTheme, normalizeTheme, reapplyTheme, watchSystemMode, DEFAULT_THEME } from './utils/theme';
 import { VoiceSettings, loadVoiceSettings, speak } from './utils/voice';
 import {
@@ -159,6 +161,8 @@ export const App: React.FC = () => {
   // While the office setup is open, the message bar answers it.
   const setupSendRef = React.useRef<((text: string) => Promise<void>) | null>(null);
   const [onboardTarget, setOnboardTarget] = useState<{ mode: 'new' | 'setup'; office?: Office }>({ mode: 'new' });
+  // What Airo (the front desk) learned before sign-up, for office setup.
+  const [onboardPrefill, setOnboardPrefill] = useState<{ businessType?: string; goals?: string } | undefined>();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isTeamOpen, setIsTeamOpen] = useState(false);
@@ -268,19 +272,36 @@ export const App: React.FC = () => {
 
   const isGuest = userProfile?.authenticated === false;
 
-  // A message written before signing in comes back in the message box (the
-  // sign-in link may open in a new tab, so it is kept in this browser).
+  // Airo (the front desk) answers visitors; see state/frontDesk.ts.
+  const desk = useFrontDesk(isGuest);
+
+  // Right after sign-up, what the visitor told Airo sets up their first
+  // office, so nothing is asked twice. Otherwise a message written before
+  // signing in comes back in the message box (the sign-in link may open in
+  // a new tab, so it is kept in this browser).
   // TODO(air): it is put back, not sent, so following an email link never
   // spends credits by itself; sending it would save one tap.
+  const handedOff = React.useRef(false);
   useEffect(() => {
-    if (!userProfile?.authenticated) return;
+    if (!userProfile?.authenticated || offices.length === 0 || handedOff.current) return;
+    handedOff.current = true;
     const draft = takeGuestDraft();
-    if (draft) {
-      setComposerText(draft);
-      setActiveTab('chat');
-      setNotice({ kind: 'ok', text: tr('Your message is in the box below. Send it when you’re ready.') });
-    }
-  }, [userProfile?.authenticated]);
+    takeHandoff().then((profile) => {
+      if (profile?.business) {
+        const primary = offices.find((o) => o.primary) ?? offices[0];
+        setOnboardPrefill({
+          businessType: profile.business,
+          goals: (profile.needs ?? []).join(', ') || draft || undefined,
+        });
+        setOnboardTarget({ mode: 'setup', office: primary });
+        setIsOnboardOpen(true);
+      } else if (draft) {
+        setComposerText(draft);
+        setActiveTab('chat');
+        setNotice({ kind: 'ok', text: tr('Your message is in the box below. Send it when you’re ready.') });
+      }
+    });
+  }, [userProfile?.authenticated, offices]);
 
   // /signin is a modal over the app; a signed-in visitor has nothing to do there.
   useEffect(() => {
@@ -776,6 +797,9 @@ export const App: React.FC = () => {
 
   const handleSendMessage = async (text: string) => {
     if (isGuest) {
+      // Airo answers when the front desk is open; otherwise (or over a
+      // limit) the message is kept and sign-up opens.
+      if (desk.enabled && (await desk.send(text))) return;
       keepGuestDraft(text);
       setGuestDraft(text);
       openAuth('start');
@@ -1501,6 +1525,7 @@ export const App: React.FC = () => {
             <div className="glass-panel h-full min-h-0 overflow-hidden flex flex-col">
               <Suspense fallback={null}>
                 <OnboardModal
+                  prefill={onboardPrefill}
                   inline
                   isOpen
                   mode={onboardTarget.mode}
@@ -1521,6 +1546,9 @@ export const App: React.FC = () => {
             {/* Center Column: Chat Stream (col-span-5) */}
             <div className={`h-full min-h-0 col-span-12 overflow-hidden ${sidebarRail ? 'md:col-span-6' : 'md:col-span-5'}`}>
               <div className="glass-panel h-full min-h-0 overflow-hidden flex flex-col">
+                {isGuest && desk.enabled ? (
+                  <FrontDeskChat desk={desk} onUseExample={setComposerText} onAuth={openAuth} bottomDock={dockElement} />
+                ) : (
                 <ChatStream
                   thread={activeThread}
                   officeName={activeThread?.kind === 'office' ? activeOffice?.name : undefined}
@@ -1559,6 +1587,7 @@ export const App: React.FC = () => {
                     openSettings('account');
                   }}
                 />
+                )}
               </div>
             </div>
 

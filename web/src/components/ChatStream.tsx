@@ -1,22 +1,15 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { Zap, X, Play, Square } from 'lucide-react';
 import { MobileMenuButton } from './PageHeader';
-import { GuestActions, OpenAuth } from './GuestWelcome';
+import { GUEST_EXAMPLES, GuestActions, OpenAuth } from './GuestWelcome';
 
-/** What a guest can ask for in one tap; each is something the bots do today. */
-const GUEST_EXAMPLES = [
-  msg('Answer my customers on WhatsApp'),
-  msg('Keep track of my leads and follow up'),
-  msg('Send invoices and remind people who haven’t paid'),
-  msg('Plan this week’s social media posts'),
-];
 import { Thread, Note, Agent, NoteAction, OfficeApp } from '../types';
 import { AppRecordCard } from './AppRecordCard';
 import { formatCredits, roomName } from '../utils/format';
 import { Markdown, questionsIn } from '../utils/markdown';
 import { BotAvatar } from './BotAvatar';
 import { RowMenu, RowMenuItem, useContextMenu } from './RowMenu';
-import { msg, useT } from '../i18n';
+import { useT } from '../i18n';
 
 /** Answer boxes under a bot's questions: each question gets its own field,
  *  and the answer goes back to that bot as your message. */

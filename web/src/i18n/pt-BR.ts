@@ -418,7 +418,16 @@ const words: Dictionary = {
   "A playbook is the steps for a job, like handling a new order. Bots follow it, and each run teaches them to do it better.": "Um playbook são os passos de uma tarefa, como atender um pedido novo. Os bots seguem, e cada execução os ensina a fazer melhor.",
   "New order": "Pedido novo",
   "Example": "Exemplo",
-  "Your offices and their rooms show up here. Each office is one business, with its own bots and apps.": "Seus escritórios e as salas deles aparecem aqui. Cada escritório é um negócio, com seus próprios bots e apps."
+  "Your offices and their rooms show up here. Each office is one business, with its own bots and apps.": "Seus escritórios e as salas deles aparecem aqui. Cada escritório é um negócio, com seus próprios bots e apps.",
+  "AI": "IA",
+  "Hi, I’m {name}, an AI. Tell me what your business does and I’ll show you how Airobot could take work off your plate.": "Oi, eu sou {name}, uma IA. Conte o que seu negócio faz e eu mostro como o Airobot pode tirar trabalho das suas mãos.",
+  "Airobot team": "Equipe Airobot",
+  "Helpful": "Útil",
+  "Not helpful": "Não ajudou",
+  "Want this for your business?": "Quer isso para o seu negócio?",
+  "Your office is set up from this chat, so you won’t be asked twice.": "Seu escritório é configurado a partir desta conversa, então ninguém vai perguntar duas vezes.",
+  "{name} is writing…": "{name} está escrevendo…",
+  "{name} is an AI. Chats are kept for {days} days to improve Airobot.": "{name} é uma IA. As conversas ficam guardadas por {days} dias para melhorar o Airobot."
 };
 
 export default words;

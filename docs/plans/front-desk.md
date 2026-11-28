@@ -1,6 +1,6 @@
 # Plan: Airo, the front desk that sells Airobot
 
-Status: approved plan, not built yet. Build it in the PRs below, in order,
+Status: PR 1 built (src/front_desk.rs); PR 2–4 to come. Build it in the PRs below, in order,
 each on its own, each merged before the next. Read `AGENTS.md`,
 `docs/ui-spec.md` and `docs/ui-language.md` first; every rule there applies.
 

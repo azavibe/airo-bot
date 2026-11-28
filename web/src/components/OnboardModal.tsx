@@ -31,6 +31,8 @@ interface OnboardModalProps {
   inline?: boolean;
   /** Inline: what the message bar's Send does here (set while shown). */
   sendRef?: React.MutableRefObject<((text: string) => Promise<void>) | null>;
+  /** What the front desk learned before sign-up, so it isn't asked again. */
+  prefill?: { businessType?: string; goals?: string };
   /** Inline: the message bar, under the page. */
   bottomDock?: React.ReactNode;
 }
@@ -109,6 +111,7 @@ export const OnboardModal: React.FC<OnboardModalProps> = ({
   inline = false,
   sendRef,
   bottomDock,
+  prefill,
 }) => {
   const [chat, setChat] = useState<ChatLine[]>([]);
   const [name, setName] = useState('');
@@ -126,14 +129,25 @@ export const OnboardModal: React.FC<OnboardModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setName(mode === 'setup' ? officeName : '');
-    setBusinessType('');
+    setBusinessType(prefill?.businessType ?? '');
     setTeams([]);
     setConnect([]);
-    setGoals('');
+    setGoals(prefill?.goals ?? '');
     setWebsite('');
     setFocus('');
     setError(null);
-    setChat([]);
+    setChat(
+      prefill?.businessType
+        ? [
+            {
+              from: 'architect',
+              text: `I have your notes from Airo: ${prefill.businessType}${
+                prefill.goals ? `, wanting help with ${prefill.goals}` : ''
+              }. ${mode === 'new' ? 'What’s the business called?' : 'Pick what the office should handle below, then send.'}`,
+            },
+          ]
+        : []
+    );
     let cancelled = false;
     fetch('/api/connections', { headers: { Accept: 'application/json' } })
       .then((res) => (res.ok ? res.json() : null))
@@ -147,7 +161,7 @@ export const OnboardModal: React.FC<OnboardModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, mode, officeName]);
+  }, [isOpen, mode, officeName, prefill]);
 
   const close = () => {
     if (isSubmitting) return;
@@ -203,7 +217,15 @@ export const OnboardModal: React.FC<OnboardModalProps> = ({
     if (mode === 'new' && !name.trim()) {
       const n = text.slice(0, 64);
       setName(n);
-      say([{ from: 'you', text }, { from: 'architect', text: `Nice. What does ${n} do? For example: dental clinic, roofing, online shop.` }]);
+      say([
+        { from: 'you', text },
+        {
+          from: 'architect',
+          text: businessType.trim()
+            ? `Nice. Pick what ${n} should handle below, then tell me what the bots should get done first, and I’ll set it up.`
+            : `Nice. What does ${n} do? For example: dental clinic, roofing, online shop.`,
+        },
+      ]);
       return;
     }
     if (!businessType.trim()) {
