@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ThumbsUp, ThumbsDown, ArrowRight, X } from 'lucide-react';
-import { msg, useT } from '../i18n';
+import { ThumbsUp, ThumbsDown, ArrowRight, X, Volume2, VolumeX } from 'lucide-react';
+import { msg, useLanguage, useT } from '../i18n';
+import { loadVoiceSettings, speak, stopSpeaking, voice, VOCA_MODEL } from '../utils/voice';
 import { Markdown } from '../utils/markdown';
 import { BotAvatar } from './BotAvatar';
 import { MobileMenuButton } from './PageHeader';
@@ -23,6 +24,7 @@ export const FrontDeskChat: React.FC<{
   const started = desk.messages.length > 0;
   const airoReplies = desk.messages.filter((m) => m.from === 'airo').length;
   const survey = useSurvey(airoReplies, desk.messages.length);
+  const reader = useReadAloud(desk);
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [desk.messages.length, desk.waiting, survey.open, survey.thanks]);
@@ -39,6 +41,18 @@ export const FrontDeskChat: React.FC<{
           </span>
         </div>
         <div className="flex items-center gap-1.5 flex-shrink-0">
+          <button
+            type="button"
+            onClick={reader.toggle}
+            aria-pressed={reader.on}
+            aria-label={reader.on ? t('Stop reading {name} aloud', { name: desk.name }) : t('Read {name} aloud', { name: desk.name })}
+            title={reader.on ? t('Stop reading {name} aloud', { name: desk.name }) : t('Read {name} aloud', { name: desk.name })}
+            className={`h-7 w-7 flex items-center justify-center rounded-full border transition-colors ${
+              reader.on ? 'border-white/30 text-white' : 'border-white/10 text-neutral-400 hover:text-white hover:border-white/20'
+            }`}
+          >
+            {reader.on ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+          </button>
           <button
             type="button"
             onClick={() => onAuth('signin')}
@@ -179,6 +193,11 @@ export const FrontDeskChat: React.FC<{
 
       <div className="panel-footer !h-auto min-h-[66px] px-3 pt-2 pb-2.5 flex-col justify-center gap-1.5">
         {bottomDock}
+        {reader.preparing !== null && (
+          <p className="text-[10.5px] text-neutral-400 text-center" aria-live="polite">
+            {t('Getting the voice ready ({mb} MB)… {pct}%', { mb: VOCA_MODEL.approxMb, pct: Math.round(reader.preparing * 100) })}
+          </p>
+        )}
         <p className="text-[10.5px] text-neutral-500 text-center">
           {t('{name} is an AI. Chats are kept for {days} days to improve Airobot.', { name: desk.name, days: desk.keepDays })}
         </p>
@@ -301,3 +320,60 @@ const SurveyCard: React.FC<{
     </div>
   );
 };
+
+// Reading Airo aloud: off until the visitor turns it on (remembered in
+// this browser). English pages use tiny-voca (about 8 MB, downloaded once,
+// in a worker); other languages, or a failed download, the system's voice.
+const VOICE_KEY = 'airobot.desk-voice';
+
+function useReadAloud(desk: FrontDesk) {
+  const { lang } = useLanguage();
+  const [on, setOn] = useState(() => {
+    try {
+      return localStorage.getItem(VOICE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [preparing, setPreparing] = useState<number | null>(null);
+  const [fallback, setFallback] = useState(false);
+  const engine = lang === 'en' && !fallback ? 'voca' : 'system';
+  const spoken = useRef<string | null>(null);
+
+  // The voice's download progress, while it downloads.
+  useEffect(
+    () =>
+      voice.subscribe(() => {
+        const loading = voice.isLoading(VOCA_MODEL.id);
+        setPreparing(loading ? voice.progressFor(VOCA_MODEL.id)?.fraction ?? 0 : null);
+      }),
+    []
+  );
+
+  // Each new reply from Airo, once; earlier ones loaded with the page aren't read.
+  const last = [...desk.messages].reverse().find((m) => m.from === 'airo');
+  useEffect(() => {
+    if (!on || !last?.fresh || spoken.current === last.id) return;
+    spoken.current = last.id;
+    speak(last.text, { ...loadVoiceSettings(), tts: engine, speakReplies: true }, { who: desk.name }, true).catch(() => {
+      if (engine === 'voca') setFallback(true);
+    });
+  }, [last?.id, on, engine]);
+
+  const toggle = () => {
+    const next = !on;
+    setOn(next);
+    try {
+      localStorage.setItem(VOICE_KEY, next ? '1' : '0');
+    } catch {
+      // Not remembered after this visit.
+    }
+    if (!next) {
+      stopSpeaking();
+      return;
+    }
+    if (engine === 'voca') voice.preload(VOCA_MODEL.id, 'tts').catch(() => setFallback(true));
+  };
+
+  return { on, toggle, preparing };
+}

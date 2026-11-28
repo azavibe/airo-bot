@@ -13,6 +13,8 @@ export interface DeskMessage {
   rating?: number | null;
   /** Airo suggested getting started with this reply. */
   cta?: boolean;
+  /** Arrived in this visit (not loaded from earlier), so it may be read aloud. */
+  fresh?: boolean;
 }
 
 export interface FrontDesk {
@@ -97,7 +99,7 @@ export function useFrontDesk(isGuest: boolean): FrontDesk {
           if (data?.why === 'closed') setEnabled(false);
           return false;
         }
-        setMessages((prev) => [...prev, { id: data.reply_id, from: 'airo', text: data.reply, cta: !!data.cta }]);
+        setMessages((prev) => [...prev, { id: data.reply_id, from: 'airo', text: data.reply, cta: !!data.cta, fresh: true }]);
         return true;
       } catch {
         setMessages((prev) => prev.filter((m) => m.id !== tempId));
