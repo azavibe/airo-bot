@@ -9,6 +9,8 @@ import {
   GROQ_MODELS,
   KOKORO_MODEL,
   KOKORO_VOICES,
+  VOCA_MODEL,
+  VOCA_VOICES,
   KEEP_ALIVE_OPTIONS,
   voice,
   history,
@@ -367,6 +369,7 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({ settings, onChange }) =>
           options={[
             { id: 'off', label: 'Off' },
             { id: 'system', label: 'System voice' },
+            { id: 'voca', label: 'Light voice' },
             { id: 'kokoro', label: 'Local neural voice' },
           ]}
         />
@@ -386,6 +389,29 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({ settings, onChange }) =>
               ))}
             </select>
             <span className="text-[10.5px] text-neutral-500">Free, built into your system</span>
+          </div>
+        )}
+        {settings.tts === 'voca' && (
+          <div className="space-y-2">
+            <ModelRow
+              id={VOCA_MODEL.id}
+              name="tiny-voca"
+              detail={`≈${VOCA_MODEL.approxMb} MB · English only · small and quick, runs on this device`}
+              kind="tts"
+              now={now}
+            />
+            <select
+              value={settings.vocaVoice || 'M2'}
+              onChange={(e) => set('vocaVoice', e.target.value)}
+              aria-label="tiny-voca voice"
+              className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white text-xs outline-none"
+            >
+              {VOCA_VOICES.map((v) => (
+                <option key={v.id} value={v.id} className="bg-surface">
+                  {v.name}
+                </option>
+              ))}
+            </select>
           </div>
         )}
         {settings.tts === 'kokoro' && (

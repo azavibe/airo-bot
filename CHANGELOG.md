@@ -28,6 +28,10 @@ app and the desktop app share one version number. A release is tagged
   ("what would make Airobot useful for you?"), never as a pop-up, and
   people who signed up from a chat are asked what almost stopped them. The
   answers show on the Front desk admin page.
+- A light voice: tiny-voca, a small English voice (about 8 MB, downloaded
+  once, made in the browser). Choose it in Settings → Voice → Speak
+  replies. Visitors can have Airo's replies read aloud with the speaker
+  button in its chat; pages in other languages use the system's voice.
 
 ### Changed
 - Visitors who aren't signed in can try the app instead of hitting "Sign in"

@@ -9,13 +9,14 @@
 // - Groq runs Whisper in the cloud with the person's own API key, which is
 //   kept on this device only and sent straight to Groq (never to Airobot).
 // - Speak-back uses the operating system's voices (free, nothing to
-//   download) or Kokoro, an 82M-parameter local neural voice (~90 MB).
+//   download), tiny-voca, a 4.5M-parameter English voice (~8 MB, see
+//   vendor/tiny-voca), or Kokoro, an 82M-parameter neural voice (~90 MB).
 // - A loaded model is kept in memory for a chosen time after its last use
 //   and then released, like Handy's "unload model" setting.
 // Everything here is per device: settings and history live in localStorage.
 
 export type SttEngine = 'browser' | 'local' | 'groq';
-export type TtsEngine = 'off' | 'system' | 'kokoro';
+export type TtsEngine = 'off' | 'system' | 'voca' | 'kokoro';
 
 export interface VoiceSettings {
   stt: SttEngine;
@@ -28,6 +29,8 @@ export interface VoiceSettings {
   systemVoice: string;
   rate: number;
   kokoroVoice: string;
+  /** tiny-voca's voice: "M2" (male) or "F2" (female). */
+  vocaVoice?: string;
 }
 
 export interface SttModel {
@@ -71,6 +74,12 @@ export const GROQ_MODELS = [
 ];
 
 export const KOKORO_MODEL = { id: 'onnx-community/Kokoro-82M-v1.0-ONNX', approxMb: 90 };
+/** tiny-voca (vendor/tiny-voca): small, English only, runs in vocaWorker.ts. */
+export const VOCA_MODEL = { id: 'n4ze3m/tiny-voca', approxMb: 8 };
+export const VOCA_VOICES = [
+  { id: 'M2', name: 'M2 (US, male)' },
+  { id: 'F2', name: 'F2 (US, female)' },
+];
 export const KOKORO_VOICES = [
   { id: 'af_heart', name: 'Heart (US, female)' },
   { id: 'af_bella', name: 'Bella (US, female)' },
@@ -98,6 +107,7 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   systemVoice: '',
   rate: 1,
   kokoroVoice: 'af_heart',
+  vocaVoice: 'M2',
 };
 
 const SETTINGS_KEY = 'air.voice.settings';
@@ -105,6 +115,8 @@ const GROQ_KEY = 'air.voice.groqKey';
 const HISTORY_KEY = 'air.voice.history';
 const HISTORY_MAX = 200;
 const CACHE_NAME = 'transformers-cache';
+/** Where vocaWorker.ts keeps tiny-voca's file. */
+const VOCA_CACHE = 'tiny-voca-v1';
 
 const read = <T,>(key: string, fallback: T): T => {
   try {
@@ -229,6 +241,7 @@ export async function isModelDownloaded(modelId: string): Promise<boolean> {
   }
   try {
     if (!('caches' in window)) return false;
+    if (modelId === VOCA_MODEL.id) return (await (await caches.open(VOCA_CACHE)).keys()).length > 0;
     const cache = await caches.open(CACHE_NAME);
     const keys = await cache.keys();
     return keys.some((k) => k.url.includes(`/${modelId}/`) && k.url.endsWith('.onnx'));
@@ -245,6 +258,11 @@ export async function deleteModel(modelId: string): Promise<void> {
     return;
   }
   if (!('caches' in window)) return;
+  if (modelId === VOCA_MODEL.id) {
+    await caches.delete(VOCA_CACHE);
+    voice.emit();
+    return;
+  }
   const cache = await caches.open(CACHE_NAME);
   for (const req of await cache.keys()) {
     if (req.url.includes(`/${modelId}/`)) await cache.delete(req);
@@ -510,7 +528,10 @@ class VoiceWorkerClient {
   private waiting = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
 
   constructor(private kind: 'stt' | 'tts', private model: string, onProgress: (p: any) => void) {
-    this.worker = new Worker(new URL('./voiceWorker.ts', import.meta.url), { type: 'module' });
+    this.worker =
+      model === VOCA_MODEL.id
+        ? new Worker(new URL('./vocaWorker.ts', import.meta.url), { type: 'module' })
+        : new Worker(new URL('./voiceWorker.ts', import.meta.url), { type: 'module' });
     this.worker.onmessage = (e: MessageEvent) => {
       const m = e.data ?? {};
       if (m.type === 'progress') {
@@ -686,7 +707,9 @@ class Speaker {
         });
         try {
           if (job.settings.tts === 'system') await this.system(job, turn);
-          else await this.kokoro(job, turn);
+          else if (job.settings.tts === 'voca')
+            await this.neural(job, turn, VOCA_MODEL.id, job.settings.vocaVoice || 'M2');
+          else await this.neural(job, turn, KOKORO_MODEL.id, job.settings.kokoroVoice);
           job.done();
         } catch (err) {
           // Stopped on purpose: not an error.
@@ -718,10 +741,12 @@ class Speaker {
     });
   }
 
-  private async kokoro(job: SpeechJob, turn: number) {
-    const tts: VoiceWorkerClient = await voice.get(KOKORO_MODEL.id, 'tts');
+  /** A downloaded voice (Kokoro or tiny-voca), piece by piece: the next
+   * piece is made while this one plays. */
+  private async neural(job: SpeechJob, turn: number, modelId: string, voiceId: string) {
+    const tts: VoiceWorkerClient = await voice.get(modelId, 'tts');
     const chunks = speechChunks(job.text);
-    const make = (i: number) => tts.speak(chunks[i], job.settings.kokoroVoice, job.settings.rate);
+    const make = (i: number) => tts.speak(chunks[i], voiceId, job.settings.rate);
     let next: Promise<Blob> | null = make(0);
     for (let i = 0; i < chunks.length; i += 1) {
       const blob = await next!;
@@ -729,7 +754,7 @@ class Speaker {
       next = i + 1 < chunks.length ? make(i + 1) : null;
       next?.catch(() => {});
       if (turn !== this.turn) return;
-      voice.touch(KOKORO_MODEL.id);
+      voice.touch(modelId);
       this.speaking(job);
       await this.play(blob, turn);
       if (turn !== this.turn) return;

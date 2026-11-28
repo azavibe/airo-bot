@@ -437,7 +437,10 @@ const words: Dictionary = {
   "Before you go: what would make Airobot useful for you?": "Antes de irte: ¿qué haría que Airobot te fuera útil?",
   "What would you use it for?": "¿Para qué lo usarías?",
   "Welcome! One question, if you have a second: what almost stopped you from signing up?": "¡Bienvenido! Una pregunta, si tienes un segundo: ¿qué casi te impidió registrarte?",
-  "Optional": "Opcional"
+  "Optional": "Opcional",
+  "Stop reading {name} aloud": "Dejar de leer a {name} en voz alta",
+  "Read {name} aloud": "Leer a {name} en voz alta",
+  "Getting the voice ready ({mb} MB)… {pct}%": "Preparando la voz ({mb} MB)… {pct}%"
 };
 
 export default words;
