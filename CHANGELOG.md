@@ -7,6 +7,8 @@ app and the desktop app share one version number. A release is tagged
 
 ## Unreleased
 
+## 0.8.2 — 2026-11-29
+
 ### Added
 - **Airo, the front desk.** People who aren't signed in can chat with Airo,
   a sales bot that answers from an office the platform admin chooses (its
@@ -45,6 +47,8 @@ app and the desktop app share one version number. A release is tagged
 ### Fixed
 - On phones the message box could sit behind the browser's address bar;
   the app now fits the visible screen.
+
+## 0.8.1 — 2026-11-28
 
 ### Changed
 - Phones and computers show the same design. Every page (Approvals, Apps,
