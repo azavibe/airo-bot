@@ -1,7 +1,8 @@
 # Facts for Airo (starter)
 
 Airo, the front desk, may only state what its office's profile and
-documents say (docs/plans/front-desk.md). Paste the text below as a document
+documents say (docs/plans/front-desk.md); until an office is chosen it
+answers from the text below. Paste the text below as a document
 in the office that answers visitors (Edit office → Documents), or as its
 "About" in the profile, and change it as the product changes. Everything
 here comes from the README; add prices only when they are settled.

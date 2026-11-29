@@ -126,7 +126,7 @@ to pass the question to a person by email.
 To let Airo answer from your own business, sign in as the admin, open
 **Settings → Admin → Front desk** and choose an office. Put what Airo may
 tell visitors in that office's profile or documents
-([`docs/front-desk-facts.md`](../docs/front-desk-facts.md) is a starting
+([`src/front_desk_facts.md`](../src/front_desk_facts.md) is a starting
 text). Every chat then shows in the office's Website room, and visitors who
 leave an email become contacts there. Until you choose one, Airo answers
 from the starter facts. The same page shows the funnel from visit to
