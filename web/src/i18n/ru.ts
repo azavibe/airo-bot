@@ -417,7 +417,6 @@ const words: Dictionary = {
   "Example": "Пример",
   "Your offices and their rooms show up here. Each office is one business, with its own bots and apps.": "Здесь появятся ваши офисы и их комнаты. Каждый офис — это отдельный бизнес со своими ботами и приложениями.",
   "AI": "ИИ",
-  "Hi, I’m {name}, an AI. Tell me what your business does and I’ll show you how Airobot could take work off your plate.": "Привет, я {name}, ИИ. Расскажите, чем занимается ваш бизнес, и я покажу, какую работу Airobot может взять на себя.",
   "Airobot team": "Команда Airobot",
   "Helpful": "Полезно",
   "Not helpful": "Бесполезно",
@@ -459,7 +458,12 @@ const words: Dictionary = {
   "Create your account to keep your office for good and let your bots start working. Everything you’ve made comes with you.": "Создайте аккаунт, чтобы сохранить офис навсегда и дать ботам начать работу. Всё, что вы сделали, останется с вами.",
   "With an account your office, its bots, apps and contacts are kept, and your bots can work for you. There’s no password: we email you a link.": "С аккаунтом сохраняются ваш офис, его боты, приложения и контакты, а боты могут работать на вас. Пароля нет: мы пришлём ссылку на почту.",
   "Start your office": "Создать офис",
-  "Sign up, sign in & settings": "Регистрация, вход и настройки"
+  "Sign up, sign in & settings": "Регистрация, вход и настройки",
+  "Your email address…": "Ваш адрес почты…",
+  "What your business does…": "Чем занимается ваш бизнес…",
+  "Ask {name} anything…": "Спросите {name} о чём угодно…",
+  "Tap a reply, or write your own…": "Выберите ответ или напишите свой…",
+  "Quick replies": "Быстрые ответы"
 };
 
 export default words;

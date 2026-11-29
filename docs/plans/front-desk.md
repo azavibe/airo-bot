@@ -178,7 +178,7 @@ Build it like `whatsapp::answer` does, with these rules:
   name and an email or phone number to be contacted.
 
 The facts Airo may state come from the HQ office's profile and documents,
-which the owner edits in the app. Add `docs/front-desk-facts.md`: a starter
+which the owner edits in the app. Add `src/front_desk_facts.md`: a starter
 text the owner can paste as an HQ office document. Write it only from
 `README.md` and `CHANGELOG.md`, with no prices unless the README states them.
 
@@ -363,7 +363,38 @@ Sources:
   - Or verify voice on the deployed site after release, and say so in the PR.
   - Unit-test the worker protocol with a fake model either way.
 
-## PR 4 (later): website chat for every customer
+## PR 4: Airo leads the conversation
+
+What PR 1 left out: visitors had to think of something to type, and every
+message cost an AI call.
+
+- **A scripted flow.** It lives in `src/front_desk_flow.json` and is loaded
+  once with `include_str!`. Each step has what Airo says, quick replies, and
+  optionally what it expects typed (`need`, `business`, `email`,
+  `question`). The path is:
+  start (what to take off their plate) → business → volume → offer
+  (set it up / how it works / a person) → setting_up → done.
+- **No AI for the common path.** Tapping a reply (`{"chip": "step.id"}`) and
+  typed answers the flow expects are answered from the file. Only other
+  text goes to AI, within the same limits as before. Without AI or past
+  the limits, the flow keeps what was said and carries on; once it knows
+  everything, it offers a person by email. `visitor_messages.ai` marks AI
+  replies, and the daily cap counts only those.
+- **The office is set up in the chat.** "Set it up" answers with what to
+  set up. The page makes the guest office (no email) and sets it up with
+  that team's bot and app, then tells Airo with `system.done`. An
+  `office_ready` event feeds the funnel step "Set up an office in the chat".
+- **Leads.** An email typed at the person step becomes a contact (source
+  `website`) in the front desk office, with a note in its office chat.
+- **On by default.** Without a chosen office, Airo answers from the starter
+  facts in `src/front_desk_facts.md`; the admin can still switch it off.
+- **Airo's face.** Before the first answer, the middle of the page is
+  Airo's face with the greeting and the first replies. After that the face
+  sits in the header. It blinks, looks at the message bar while someone
+  types, looks around while it thinks, talks while it reads aloud, and
+  smiles when something is done. With reduced motion it holds still.
+
+## PR 5 (later): website chat for every customer
 
 - An office setting turns the website channel on for any office, not just
   HQ, with its own bot, limits and cap.

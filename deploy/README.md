@@ -112,17 +112,26 @@ admin**, so sign in yourself before telling anyone the address.
 If the certificate isn't issued, check `docker compose logs caddy`: nearly
 always the DNS record hasn't spread yet, or port 80/443 is blocked.
 
-## The front desk (optional)
+## The front desk
 
-With `OPENROUTER_API_KEY` set, people who aren't signed in can chat with
-**Airo**, a sales bot that answers from one of your offices. Sign in as the
-admin, open **Settings → Admin → Front desk**, choose the office, and switch
-it on. Then put what Airo may tell visitors in that office's profile or
-documents: [`docs/front-desk-facts.md`](../docs/front-desk-facts.md) is a
-starting text. Every chat shows in the office's Website room, and the same
-page shows the funnel from visit to sign-up. A daily credit cap and
-per-visitor limits keep the cost bounded; visitors' chats are removed after
-90 days.
+People who aren't signed in are greeted by **Airo**, which is on from the
+start. Airo leads with quick replies: what to take off their plate, what
+kind of business, how busy, and then offers to set up an office right in
+the chat (a guest office, no email). Those steps come from
+[`src/front_desk_flow.json`](../src/front_desk_flow.json) and never call AI.
+Only text the flow can't place goes to AI, and only with
+`OPENROUTER_API_KEY` set; without it, Airo keeps what was said and offers
+to pass the question to a person by email.
+
+To let Airo answer from your own business, sign in as the admin, open
+**Settings → Admin → Front desk** and choose an office. Put what Airo may
+tell visitors in that office's profile or documents
+([`src/front_desk_facts.md`](../src/front_desk_facts.md) is a starting
+text). Every chat then shows in the office's Website room, and visitors who
+leave an email become contacts there. Until you choose one, Airo answers
+from the starter facts. The same page shows the funnel from visit to
+sign-up, and can switch Airo off. A daily credit cap and per-visitor limits
+keep the AI cost bounded; visitors' chats are removed after 90 days.
 
 ## Secure connection
 
