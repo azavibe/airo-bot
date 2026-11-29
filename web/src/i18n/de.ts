@@ -408,12 +408,6 @@ const words: Dictionary = {
   "Everyone your business talks to, in one place": "Alle, mit denen dein Unternehmen spricht, an einem Ort",
   "Customers and leads are added from chats, your apps and Stripe, with what the bots know about each one.": "Kunden und Leads kommen aus Chats, deinen Apps und Stripe dazu, mit allem, was die Bots über sie wissen.",
   "Ordered three birthday cakes for Saturday. Prefers WhatsApp. Paid the last invoice on time.": "Hat drei Geburtstagstorten für Samstag bestellt. Bevorzugt WhatsApp. Hat die letzte Rechnung pünktlich bezahlt.",
-  "Confirm the order with the customer": "Die Bestellung mit dem Kunden bestätigen",
-  "Add it to the pipeline": "In die Pipeline aufnehmen",
-  "Send the invoice when it is ready": "Die Rechnung senden, sobald sie fertig ist",
-  "Write it down once, done the same way every time": "Einmal aufschreiben, jedes Mal gleich erledigt",
-  "A playbook is the steps for a job, like handling a new order. Bots follow it, and each run teaches them to do it better.": "Ein Playbook sind die Schritte für eine Aufgabe, etwa eine neue Bestellung. Bots folgen ihm, und jeder Durchlauf bringt ihnen bei, es besser zu machen.",
-  "New order": "Neue Bestellung",
   "Example": "Beispiel",
   "Your offices and their rooms show up here. Each office is one business, with its own bots and apps.": "Hier erscheinen deine Büros und ihre Räume. Jedes Büro ist ein Unternehmen mit eigenen Bots und Apps.",
   "AI": "KI",
@@ -448,7 +442,6 @@ const words: Dictionary = {
   "Set up your office": "Büro einrichten",
   "Set up your team": "Team einrichten",
   "Add your first contact": "Ersten Kontakt hinzufügen",
-  "Write a playbook": "Playbook schreiben",
   "No email needed to try. Create your account later to keep it.": "Zum Ausprobieren brauchst du keine E-Mail. Erstell später ein Konto, um alles zu behalten.",
   "You’re trying Airobot as a guest. Your office is kept on this browser until {date}.": "Du probierst Airobot als Gast aus. Dein Büro bleibt in diesem Browser bis zum {date}.",
   "You’re trying Airobot as a guest.": "Du probierst Airobot als Gast aus.",
@@ -463,7 +456,8 @@ const words: Dictionary = {
   "What your business does…": "Was dein Unternehmen macht…",
   "Ask {name} anything…": "Frag {name}, was du willst…",
   "Tap a reply, or write your own…": "Tippe auf eine Antwort oder schreib deine eigene…",
-  "Quick replies": "Schnellantworten"
+  "Quick replies": "Schnellantworten",
+  "Added to your playbooks. Make it yours, then run it.": "Zu deinen Playbooks hinzugefügt. Pass es an und starte es dann."
 };
 
 export default words;

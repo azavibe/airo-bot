@@ -1,10 +1,11 @@
 import React from 'react';
-import { CircleDashedCheck, Users, Contact, GitBranch } from 'lucide-react';
+import { CircleDashedCheck, Users, Contact } from 'lucide-react';
 import { msg, useT } from '../i18n';
 import { BotAvatar } from './BotAvatar';
 import { ExampleLabel, GuestIntro, GuestPage, OpenAuth } from './GuestWelcome';
 
-// Approvals, Bots, Contacts and Workflows for someone who isn't signed in:
+// Approvals, Bots and Contacts for someone who isn't signed in (Workflows
+// shows its real templates instead):
 // what the page does, with a made-up example marked as one. The examples
 // are fixed text, not data, so nothing here calls the server.
 
@@ -114,43 +115,6 @@ export const GuestContacts: React.FC<Props> = ({ onAuth, bottomDock, onTry }) =>
           <p className="text-[12px] text-neutral-300 bg-white/[0.03] p-2.5 rounded-xl border border-white/5">
             {t('Ordered three birthday cakes for Saturday. Prefers WhatsApp. Paid the last invoice on time.')}
           </p>
-        </div>
-      </GuestIntro>
-    </GuestPage>
-  );
-};
-
-export const GuestWorkflows: React.FC<Props> = ({ onAuth, bottomDock, onTry }) => {
-  const t = useT();
-  const steps = [
-    t('Confirm the order with the customer'),
-    t('Add it to the pipeline'),
-    t('Send the invoice when it is ready'),
-  ];
-  return (
-    <GuestPage title={t('Workflows')} bottomDock={bottomDock}>
-      <GuestIntro
-        icon={<GitBranch className="w-6 h-6" />}
-        title={t('Write it down once, done the same way every time')}
-        text={t('A playbook is the steps for a job, like handling a new order. Bots follow it, and each run teaches them to do it better.')}
-        onAuth={onAuth}
-        primary={onTry && { label: t('Write a playbook'), onClick: onTry }}
-      >
-        <div className="glass-panel p-4 space-y-3 border-white/15" aria-hidden="true">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[13px] font-semibold text-white">{t('New order')}</span>
-            <ExampleLabel />
-          </div>
-          <ol className="space-y-2">
-            {steps.map((step, i) => (
-              <li key={step} className="flex items-start gap-2.5 text-[12px] text-neutral-300">
-                <span className="w-5 h-5 rounded-full bg-white/10 text-[11px] text-white flex items-center justify-center flex-shrink-0">
-                  {i + 1}
-                </span>
-                <span className="pt-0.5">{step}</span>
-              </li>
-            ))}
-          </ol>
         </div>
       </GuestIntro>
     </GuestPage>

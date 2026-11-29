@@ -39,6 +39,14 @@ fn owns_procedure(caller: &Caller, procedure: &Procedure) -> bool {
     caller.user_id() == procedure.user_id
 }
 
+/// Why a guest can't share a playbook yet.
+pub(crate) const GUEST_SHARE: &str =
+    "Create your account to share a playbook. Everything you've made so far comes with you.";
+
+pub(crate) fn caller_is_guest(caller: &Caller) -> bool {
+    matches!(caller, Caller::User(u) if u.is_guest())
+}
+
 fn can_view(caller: Option<&Caller>, procedure: &Procedure) -> bool {
     procedure.visibility != Visibility::Private
         || caller.is_some_and(|caller| owns_procedure(caller, procedure))
@@ -195,6 +203,9 @@ pub async fn create_procedure(
         Caller::User(u) => (u.id, None),
         Caller::Agent(a) => (a.user_id, Some(a.id)),
     };
+    if body.visibility != Visibility::Private && caller_is_guest(&caller) {
+        return Err(AppError::BadRequest(GUEST_SHARE.to_string()));
+    }
     if wants_html(&headers) && body.visibility != Visibility::Private && !body.confirmed {
         return Err(AppError::BadRequest(
             "review the public preview before posting".to_string(),
