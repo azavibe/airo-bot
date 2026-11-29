@@ -60,8 +60,6 @@ const MAX_TEXT: usize = 2_000;
 /// Airo suggests getting started at most once in this many replies.
 const SIGNUP_EVERY: usize = 4;
 
-const GREETING: &str = "Hi, I'm Airo, an AI. Tell me what your business does and I'll show you how Airobot could take work off your plate.";
-
 // ------------------------------------------------------------- settings
 
 #[derive(Debug, Clone)]
@@ -90,7 +88,9 @@ pub async fn settings(pool: &PgPool) -> Settings {
             .unwrap_or(default)
     };
     Settings {
-        enabled: map.get("front_desk_enabled").map(String::as_str) == Some("true"),
+        // On unless the admin switched it off: the guided flow needs no AI
+        // and no office, so it works on a fresh server.
+        enabled: map.get("front_desk_enabled").map(String::as_str) != Some("false"),
         office_id: id("front_desk_office_id"),
         agent_id: id("front_desk_agent_id"),
         room_id: id("front_desk_room_id"),
@@ -121,24 +121,38 @@ async fn put_setting(
     Ok(())
 }
 
-/// Credits the front desk spent today (UTC).
-async fn spent_today(pool: &PgPool, agent: Uuid) -> i64 {
-    sqlx::query_scalar(
-        "SELECT COALESCE(SUM(credits_charged), 0)::BIGINT FROM credit_ledger
-         WHERE agent_id = $1 AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'",
+/// Credits the front desk's AI replies cost today (UTC). Guided replies
+/// cost nothing and aren't counted.
+async fn ai_spent_today(pool: &PgPool) -> i64 {
+    sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM visitor_messages
+         WHERE ai AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'",
     )
-    .bind(agent)
     .fetch_one(pool)
     .await
     .unwrap_or(0)
+        * TURN_CREDITS
 }
 
-/// Where Airo answers, when it may answer at all.
+/// The front desk, when it is open. The office (and its Airo bot and
+/// Website room) is optional: without one, Airo answers from the built-in
+/// facts and nothing is mirrored into an office.
 struct Desk {
-    office: Uuid,
-    agent: Uuid,
-    room: Uuid,
+    office: Option<Uuid>,
+    agent: Option<Uuid>,
+    room: Option<Uuid>,
     settings: Settings,
+    /// AI may answer free text: a key, and today's cap not reached.
+    ai: bool,
+}
+
+fn has_ai(state: &AppState) -> bool {
+    state.local_ai.is_some()
+        || state
+            .config
+            .openrouter_api_key
+            .as_deref()
+            .is_some_and(|k| !k.trim().is_empty())
 }
 
 async fn open_desk(state: &AppState) -> Option<Desk> {
@@ -146,22 +160,175 @@ async fn open_desk(state: &AppState) -> Option<Desk> {
     if !s.enabled {
         return None;
     }
-    let (office, agent, room) = (s.office_id?, s.agent_id?, s.room_id?);
-    let has_ai = state.local_ai.is_some()
-        || state
-            .config
-            .openrouter_api_key
-            .as_deref()
-            .is_some_and(|k| !k.trim().is_empty());
-    if !has_ai || spent_today(&state.pool, agent).await + TURN_CREDITS > s.daily_cap {
-        return None;
-    }
+    let ai = has_ai(state) && ai_spent_today(&state.pool).await + TURN_CREDITS <= s.daily_cap;
+    let (office, agent, room) = match (s.office_id, s.agent_id, s.room_id) {
+        (Some(o), Some(a), Some(r)) => (Some(o), Some(a), Some(r)),
+        _ => (None, None, None),
+    };
     Some(Desk {
         office,
         agent,
         room,
         settings: s,
+        ai,
     })
+}
+
+// ----------------------------------------------------------------- flow
+
+/// The guided conversation (front_desk_flow.json): questions with quick
+/// replies, answered without AI. Free text goes to AI only where the flow
+/// can't place it.
+#[derive(Debug, Default, Deserialize)]
+struct Flow {
+    teams: HashMap<String, TeamInfo>,
+    nodes: HashMap<String, Node>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TeamInfo {
+    bot: String,
+    app: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct Node {
+    say: String,
+    /// What a typed answer at this step fills in.
+    #[serde(default)]
+    expects: Option<String>,
+    /// Where a typed answer leads.
+    #[serde(default)]
+    next: Option<String>,
+    #[serde(default)]
+    chips: Vec<Chip>,
+    /// Show another step's quick replies.
+    #[serde(default)]
+    chips_from: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Chip {
+    id: String,
+    label: String,
+    #[serde(default)]
+    set: serde_json::Map<String, Value>,
+    #[serde(default)]
+    next: Option<String>,
+    /// Done by the page: "setup" (the guest's office), "signup", "apps".
+    #[serde(default)]
+    action: Option<String>,
+}
+
+fn flow() -> &'static Flow {
+    static FLOW: std::sync::OnceLock<Flow> = std::sync::OnceLock::new();
+    FLOW.get_or_init(|| {
+        serde_json::from_str(include_str!("front_desk_flow.json")).unwrap_or_else(|error| {
+            tracing::error!(%error, "the front desk flow doesn't parse");
+            Flow::default()
+        })
+    })
+}
+
+fn node(id: &str) -> Option<&'static Node> {
+    flow().nodes.get(id)
+}
+
+/// A step's quick replies, as the page shows them.
+fn chips_of(id: &str) -> Vec<Value> {
+    let Some(n) = node(id) else { return Vec::new() };
+    let (owner, chips) = match &n.chips_from {
+        Some(from) => (from.as_str(), node(from).map(|f| &f.chips)),
+        None => (id, Some(&n.chips)),
+    };
+    chips
+        .map(|list| {
+            list.iter()
+                .map(|c| json!({ "id": format!("{owner}.{}", c.id), "label": c.label, "action": c.action }))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A step's text with what the visitor said filled in.
+fn say(id: &str, profile: &Value) -> String {
+    let Some(n) = node(id) else {
+        return String::new();
+    };
+    let get = |k: &str| {
+        profile
+            .get(k)
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())
+    };
+    let team = get("team").and_then(|t| flow().teams.get(t));
+    n.say
+        .replace("{need}", get("need").unwrap_or("that"))
+        .replace(
+            "{business}",
+            get("business").unwrap_or("business like yours"),
+        )
+        .replace(
+            "{bot}",
+            team.map_or("a Sales Lead and a Support Agent", |t| t.bot.as_str()),
+        )
+        .replace(
+            "{app}",
+            team.map_or("a lead pipeline and a support inbox", |t| t.app.as_str()),
+        )
+}
+
+/// What to ask next, from what is known: the need, the business, its size.
+fn next_step(profile: &Value) -> &'static str {
+    let has = |k: &str| {
+        profile
+            .get(k)
+            .and_then(Value::as_str)
+            .is_some_and(|v| !v.is_empty())
+    };
+    if !has("team") {
+        "start"
+    } else if !has("business") {
+        "business"
+    } else if !has("volume") {
+        "volume"
+    } else {
+        "offer"
+    }
+}
+
+/// The office the page sets up for a guest, from what the visitor chose.
+fn setup_of(profile: &Value) -> Value {
+    let get = |k: &str| profile.get(k).and_then(Value::as_str).unwrap_or("");
+    let team = match get("team") {
+        "" => "sales",
+        t => t,
+    };
+    json!({
+        "kind": "setup",
+        "business_type": match get("business") { "" => "Small business", b => b },
+        "teams": [team],
+        "goals": get("need"),
+    })
+}
+
+fn valid_email(text: &str) -> Option<String> {
+    let e = text.trim().trim_matches(['<', '>', '.']).to_lowercase();
+    let (local, domain) = e.split_once('@')?;
+    (e.len() <= 254
+        && !local.is_empty()
+        && domain.contains('.')
+        && !e.chars().any(char::is_whitespace)
+        && !crate::guest::is_guest_address(&e))
+    .then_some(e)
+}
+
+/// What Airo knows without an office of its own: the starter facts.
+fn builtin_facts() -> &'static str {
+    let doc = include_str!("../docs/front-desk-facts.md");
+    doc.split_once("\n---\n")
+        .map_or(doc, |(_, facts)| facts)
+        .trim()
 }
 
 // ------------------------------------------------------------- visitors
@@ -323,13 +490,16 @@ fn signed_up(caller: &Option<Caller>) -> bool {
     }
 }
 
-/// GET /api/front-desk -- whether Airo answers visitors right now.
+/// GET /api/front-desk -- whether Airo answers visitors right now, and how
+/// it opens: the first step of the guided conversation.
 pub async fn status(State(state): State<AppState>) -> Result<Response, AppError> {
-    let open = open_desk(&state).await.is_some();
+    let desk = open_desk(&state).await;
     Ok(Json(json!({
-        "enabled": open,
+        "enabled": desk.is_some(),
+        "ai": desk.as_ref().is_some_and(|d| d.ai),
         "name": NAME,
-        "greeting": GREETING,
+        "greeting": say("start", &json!({})),
+        "chips": chips_of("start"),
         "keep_days": KEEP_DAYS,
     }))
     .into_response())
@@ -389,14 +559,51 @@ pub async fn messages(State(state): State<AppState>, jar: CookieJar) -> Result<R
 
 #[derive(Debug, Deserialize)]
 pub struct SendRequest {
-    pub text: String,
+    /// What the visitor typed.
+    #[serde(default)]
+    pub text: Option<String>,
+    /// A quick reply instead: "<step>.<reply>" from the last answer's
+    /// chips, or the page's own "system.done" / "system.setup_failed"
+    /// after setting up a guest office.
+    #[serde(default)]
+    pub chip: Option<String>,
     #[serde(default)]
     pub idempotency_key: Option<String>,
 }
 
-/// POST /api/front-desk/messages -- a visitor writes; Airo answers.
-/// `limited: true` (with no reply) when a limit is reached or the front
-/// desk is closed: the app then falls back to sign-up.
+/// One answer from Airo.
+struct Answer {
+    text: String,
+    /// The step the visitor is at now.
+    at: String,
+    ai: bool,
+    action: Option<Value>,
+    signup: bool,
+    transfer: bool,
+    records: usize,
+    profile: Option<Value>,
+}
+
+impl Answer {
+    fn step(at: &str, profile: &Value) -> Self {
+        Answer {
+            text: say(at, profile),
+            at: at.to_string(),
+            ai: false,
+            action: None,
+            signup: false,
+            transfer: false,
+            records: 0,
+            profile: None,
+        }
+    }
+}
+
+/// POST /api/front-desk/messages -- a visitor writes or taps a quick reply;
+/// Airo answers. Quick replies and typed answers the flow expects are
+/// answered from the flow, without AI; other text is answered by AI while
+/// the limits allow, else the flow carries on. `limited: true` only when
+/// the front desk is switched off: the page then falls back to sign-up.
 pub async fn send(
     State(state): State<AppState>,
     OptionalCaller(caller): OptionalCaller,
@@ -411,13 +618,25 @@ pub async fn send(
             "you're signed in; write in your office instead".into(),
         ));
     }
+    // A quick reply, from the flow.
+    let chip: Option<(String, String)> = body
+        .chip
+        .as_deref()
+        .map(|c| {
+            c.split_once('.')
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+        })
+        .map(|p| p.ok_or_else(|| AppError::BadRequest("that choice isn't available".into())))
+        .transpose()?;
     let text: String = body
         .text
+        .as_deref()
+        .unwrap_or("")
         .trim()
         .chars()
         .filter(|c| !c.is_control() || *c == '\n')
         .collect();
-    if text.is_empty() {
+    if chip.is_none() && text.is_empty() {
         return Err(AppError::BadRequest("write a message first".into()));
     }
     if text.chars().count() > MAX_TEXT {
@@ -448,11 +667,17 @@ pub async fn send(
             .bind(at)
             .fetch_optional(pool)
             .await?;
+            let flow_at: Option<String> =
+                sqlx::query_scalar("SELECT flow_at FROM visitors WHERE id = $1")
+                    .bind(visitor)
+                    .fetch_one(pool)
+                    .await?;
             return Ok((
                 jar,
                 Json(json!({
                     "reply": reply.as_ref().map(|r| r.1.clone()),
                     "reply_id": reply.map(|r| r.0),
+                    "chips": chips_of(flow_at.as_deref().unwrap_or("start")),
                     "cta": false,
                     "limited": false,
                     "repeated": true,
@@ -466,40 +691,31 @@ pub async fn send(
         event(pool, visitor, "limit_hit", json!({ "why": "closed" }), true).await;
         return Ok((jar, Json(json!({ "limited": true, "why": "closed" }))).into_response());
     };
-    let today: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM visitor_messages
-         WHERE visitor_id = $1 AND sent_by = 'visitor' AND created_at > now() - interval '1 day'",
-    )
-    .bind(visitor)
-    .fetch_one(pool)
-    .await?;
-    let from_address: i64 = match crate::handlers::auth::client_ip(&headers) {
-        Some(ip) => {
-            sqlx::query_scalar(
-                "SELECT COUNT(*) FROM visitor_messages m JOIN visitors v ON v.id = m.visitor_id
-                 WHERE v.ip_hash = $1 AND m.sent_by = 'visitor'
-                   AND m.created_at > now() - interval '1 day'",
-            )
-            .bind(crate::crypto::visitor_ip_hash(&ip))
+    let (mut profile, flow_at): (Value, Option<String>) =
+        sqlx::query_as("SELECT profile, flow_at FROM visitors WHERE id = $1")
+            .bind(visitor)
             .fetch_one(pool)
-            .await?
+            .await?;
+    let system = chip.as_ref().is_some_and(|(step, _)| step == "system");
+
+    // What the visitor said, as shown in the conversation.
+    let shown: String = match &chip {
+        Some((step, id)) if !system => {
+            let found = node(step).and_then(|n| {
+                let list = match &n.chips_from {
+                    Some(from) => node(from).map(|f| &f.chips),
+                    None => Some(&n.chips),
+                };
+                list.and_then(|l| l.iter().find(|c| &c.id == id))
+            });
+            let Some(found) = found else {
+                return Err(AppError::BadRequest("that choice isn't available".into()));
+            };
+            found.label.clone()
         }
-        None => 0,
+        _ => text.clone(),
     };
-    if today >= desk.settings.visitor_daily
-        || from_address >= desk.settings.visitor_daily * IP_FACTOR
-    {
-        event(
-            pool,
-            visitor,
-            "limit_hit",
-            json!({ "why": "visitor" }),
-            true,
-        )
-        .await;
-        return Ok((jar, Json(json!({ "limited": true, "why": "visitor" }))).into_response());
-    }
-    if today == 0 {
+    if !system {
         let started: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM visitor_events WHERE visitor_id = $1 AND kind = 'chat_started')",
         )
@@ -509,86 +725,282 @@ pub async fn send(
         if !started {
             event(pool, visitor, "chat_started", json!({}), false).await;
         }
-    }
-
-    // Keep the visitor's message first, so a failed answer can be retried.
-    sqlx::query(
-        "INSERT INTO visitor_messages (visitor_id, sent_by, body, idempotency_key)
-         VALUES ($1, 'visitor', $2, $3)",
-    )
-    .bind(visitor)
-    .bind(&text)
-    .bind(&key)
-    .execute(pool)
-    .await?;
-
-    let turn = match answer(&state, &desk, visitor).await {
-        Ok(turn) => turn,
-        Err(why) => {
-            tracing::warn!(why, "Airo couldn't answer a visitor");
-            room_note(
-                &state,
-                &desk,
-                &format!("💬 Visitor: {text}\n\n_(Airo couldn't answer: {why})_"),
-            )
-            .await;
-            return Ok(
-                (jar, Json(json!({ "limited": true, "why": "unavailable" }))).into_response(),
-            );
-        }
-    };
-    let reply_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO visitor_messages (visitor_id, sent_by, body) VALUES ($1, 'airo', $2) RETURNING id",
-    )
-    .bind(visitor)
-    .bind(&turn.reply)
-    .fetch_one(pool)
-    .await?;
-    if let Some(profile) = &turn.profile {
+        // Kept first, so a failed answer can be retried.
         sqlx::query(
-            "UPDATE visitors SET profile = profile || $2, updated_at = now() WHERE id = $1",
+            "INSERT INTO visitor_messages (visitor_id, sent_by, body, idempotency_key)
+             VALUES ($1, 'visitor', $2, $3)",
         )
         .bind(visitor)
-        .bind(profile)
+        .bind(&shown)
+        .bind(&key)
         .execute(pool)
         .await?;
     }
-    if turn.signup {
+
+    let mut answer: Answer = match &chip {
+        Some((step, id)) if system => match id.as_str() {
+            "done" => {
+                event(pool, visitor, "office_ready", json!({}), true).await;
+                Answer::step("done", &profile)
+            }
+            "setup_failed" => Answer::step("setup_failed", &profile),
+            _ => return Err(AppError::BadRequest(format!("unknown step {step}.{id}"))),
+        },
+        Some((step, id)) => {
+            let n = node(step)
+                .ok_or_else(|| AppError::BadRequest("that choice isn't available".into()))?;
+            let list = match &n.chips_from {
+                Some(from) => node(from).map(|f| f.chips.as_slice()).unwrap_or(&[]),
+                None => n.chips.as_slice(),
+            };
+            let c = list
+                .iter()
+                .find(|c| &c.id == id)
+                .ok_or_else(|| AppError::BadRequest("that choice isn't available".into()))?;
+            if let Some(obj) = profile.as_object_mut() {
+                obj.extend(c.set.clone());
+            }
+            let next = c
+                .next
+                .clone()
+                .unwrap_or_else(|| next_step(&profile).to_string());
+            let mut a = Answer::step(&next, &profile);
+            if c.action.as_deref() == Some("setup") {
+                a.action = Some(setup_of(&profile));
+            }
+            a
+        }
+        None => {
+            let expects = flow_at
+                .as_deref()
+                .and_then(node)
+                .and_then(|n| n.expects.as_deref().map(|e| (e, n.next.clone())));
+            match expects {
+                Some(("business", next)) => {
+                    let business: String = text.chars().take(120).collect();
+                    profile["business"] = Value::String(business);
+                    let next = next.unwrap_or_else(|| next_step(&profile).to_string());
+                    Answer::step(&next, &profile)
+                }
+                Some(("email", _)) => match valid_email(&text) {
+                    Some(email) => {
+                        profile["email"] = Value::String(email.clone());
+                        lead(&state, &desk, visitor, &profile, &email).await;
+                        let mut a = Answer::step("person_done", &profile);
+                        a.transfer = true;
+                        a
+                    }
+                    None => Answer::step("bad_email", &profile),
+                },
+                _ => free_text(&state, &desk, visitor, &headers, &text, &profile).await,
+            }
+        }
+    };
+    if let Some(more) = answer.profile.take() {
+        if let (Some(obj), Value::Object(more)) = (profile.as_object_mut(), more) {
+            obj.extend(more);
+        }
+    }
+
+    let reply_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO visitor_messages (visitor_id, sent_by, body, ai) VALUES ($1, 'airo', $2, $3) RETURNING id",
+    )
+    .bind(visitor)
+    .bind(&answer.text)
+    .bind(answer.ai)
+    .fetch_one(pool)
+    .await?;
+    sqlx::query("UPDATE visitors SET profile = $2, flow_at = $3, updated_at = now() WHERE id = $1")
+        .bind(visitor)
+        .bind(&profile)
+        .bind(&answer.at)
+        .execute(pool)
+        .await?;
+    if answer.signup || answer.at == "done" {
         event(pool, visitor, "cta_shown", json!({}), false).await;
     }
-    let short = visitor.simple().to_string();
-    let mut note = format!("💬 Visitor {}: {text}\n\n{}", &short[..6], turn.reply);
-    if turn.records > 0 {
-        note.push_str(&format!(
-            "\n\n_({} added to the office's apps)_",
-            turn.records
-        ));
-    }
-    if turn.transfer {
+    if answer.transfer {
         event(pool, visitor, "handover", json!({}), false).await;
-        note.push_str("\n\n_(the visitor would like a person)_");
-        office_note(
-            &state,
-            &desk,
-            &format!(
-                "A website visitor would like a person: \"{}\". Their conversation is in the Website room.",
-                text.chars().take(200).collect::<String>()
-            ),
-        )
-        .await;
     }
-    room_note(&state, &desk, &note).await;
+    if !system {
+        let short = visitor.simple().to_string();
+        let mut note = format!("💬 Visitor {}: {shown}\n\n{}", &short[..6], answer.text);
+        if answer.records > 0 {
+            note.push_str(&format!(
+                "\n\n_({} added to the office's apps)_",
+                answer.records
+            ));
+        }
+        if answer.transfer {
+            note.push_str("\n\n_(the visitor would like a person)_");
+        }
+        room_note(&state, &desk, &note).await;
+    }
 
     Ok((
         jar,
         Json(json!({
-            "reply": turn.reply,
+            "reply": answer.text,
             "reply_id": reply_id,
-            "cta": turn.signup,
+            "chips": chips_of(&answer.at),
+            "step": answer.at,
+            "action": answer.action,
+            "cta": answer.signup,
+            "ai": answer.ai,
             "limited": false,
         })),
     )
         .into_response())
+}
+
+/// Free text the flow can't place: AI answers while the limits allow (and
+/// the flow's next question follows as quick replies); otherwise the flow
+/// carries on, keeping what was said.
+async fn free_text(
+    state: &AppState,
+    desk: &Desk,
+    visitor: Uuid,
+    headers: &HeaderMap,
+    text: &str,
+    profile: &Value,
+) -> Answer {
+    let pool = &state.pool;
+    let mut within = desk.ai;
+    if within {
+        let today: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM visitor_messages
+             WHERE visitor_id = $1 AND ai AND created_at > now() - interval '1 day'",
+        )
+        .bind(visitor)
+        .fetch_one(pool)
+        .await
+        .unwrap_or(i64::MAX);
+        let from_address: i64 = match crate::handlers::auth::client_ip(headers) {
+            Some(ip) => sqlx::query_scalar(
+                "SELECT COUNT(*) FROM visitor_messages m JOIN visitors v ON v.id = m.visitor_id
+                 WHERE v.ip_hash = $1 AND m.ai AND m.created_at > now() - interval '1 day'",
+            )
+            .bind(crate::crypto::visitor_ip_hash(&ip))
+            .fetch_one(pool)
+            .await
+            .unwrap_or(i64::MAX),
+            None => 0,
+        };
+        if today >= desk.settings.visitor_daily
+            || from_address >= desk.settings.visitor_daily * IP_FACTOR
+        {
+            event(
+                pool,
+                visitor,
+                "limit_hit",
+                json!({ "why": "visitor" }),
+                true,
+            )
+            .await;
+            within = false;
+        }
+    }
+    if within {
+        match answer(state, desk, visitor, profile).await {
+            Ok(turn) => {
+                let mut after = profile.clone();
+                if let (Some(obj), Some(Value::Object(more))) =
+                    (after.as_object_mut(), turn.profile.clone())
+                {
+                    obj.extend(more);
+                }
+                if turn.transfer {
+                    office_note(
+                        state,
+                        desk,
+                        &format!(
+                            "A website visitor would like a person: \"{}\". Their conversation is in the Website room.",
+                            text.chars().take(200).collect::<String>()
+                        ),
+                    )
+                    .await;
+                }
+                return Answer {
+                    text: turn.reply,
+                    at: next_step(&after).to_string(),
+                    ai: true,
+                    action: None,
+                    signup: turn.signup,
+                    transfer: turn.transfer,
+                    records: turn.records,
+                    profile: turn.profile,
+                };
+            }
+            Err(why) => tracing::warn!(why, "Airo couldn't answer a visitor"),
+        }
+    }
+    // The flow, keeping what they said.
+    let said = profile
+        .get("said")
+        .and_then(Value::as_str)
+        .map(|s| format!("{s} / "))
+        .unwrap_or_default();
+    let mut keep = serde_json::Map::new();
+    keep.insert(
+        "said".into(),
+        Value::String(
+            format!("{said}{}", text.chars().take(300).collect::<String>())
+                .chars()
+                .take(1000)
+                .collect(),
+        ),
+    );
+    let next = match next_step(profile) {
+        "start" => "noted_need",
+        "business" => "noted",
+        other => other,
+    };
+    let mut a = Answer::step(next, profile);
+    a.profile = Some(Value::Object(keep));
+    a
+}
+
+/// A visitor who left their email: a contact in the front desk office (when
+/// there is one), and a line in its office chat.
+async fn lead(state: &AppState, desk: &Desk, visitor: Uuid, profile: &Value, email: &str) {
+    let (Some(office), Some(agent)) = (desk.office, desk.agent) else {
+        return;
+    };
+    let name = profile
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| email.split('@').next().unwrap_or(email).to_string());
+    crate::office::contacts::find_or_create(
+        &state.pool,
+        office,
+        &name,
+        Some(email),
+        None,
+        None,
+        "website",
+        Some(agent),
+    )
+    .await;
+    let about = [
+        profile.get("business").and_then(Value::as_str),
+        profile.get("need").and_then(Value::as_str),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(", ");
+    let short = visitor.simple().to_string();
+    office_note(
+        state,
+        desk,
+        &format!(
+            "A website visitor ({}) would like a person to write to {email}{}. Their conversation is in the Website room.",
+            &short[..6],
+            if about.is_empty() { String::new() } else { format!(": {about}") }
+        ),
+    )
+    .await;
 }
 
 #[derive(Debug, Deserialize)]
@@ -743,11 +1155,29 @@ fn instructions(business: &crate::office::context::Business, recent_signup: bool
     out
 }
 
-async fn answer(state: &AppState, desk: &Desk, visitor: Uuid) -> Result<Turn, &'static str> {
+async fn answer(
+    state: &AppState,
+    desk: &Desk,
+    visitor: Uuid,
+    profile: &Value,
+) -> Result<Turn, &'static str> {
     let pool = &state.pool;
-    let business = crate::office::context::business_of_thread(pool, desk.room)
-        .await
-        .ok_or("the office is gone")?;
+    // The front desk office's profile and documents, or the built-in facts.
+    let business = match desk.room {
+        Some(room) => crate::office::context::business_of_thread(pool, room)
+            .await
+            .ok_or("the office is gone")?,
+        None => crate::office::context::Business {
+            workspace_id: Uuid::nil(),
+            name: "Airobot".to_string(),
+            business_type: None,
+            website: Some(state.config.app_base_url.clone()),
+            focus: None,
+            goal: None,
+            about: Some(builtin_facts().to_string()),
+            language: None,
+        },
+    };
     let mut history: Vec<(String, String)> = sqlx::query_as(
         "SELECT sent_by, body FROM visitor_messages
          WHERE visitor_id = $1 AND deleted_at IS NULL
@@ -785,20 +1215,37 @@ async fn answer(state: &AppState, desk: &Desk, visitor: Uuid) -> Result<Turn, &'
         convo.push_str(&format!("{who}: {body}\n"));
     }
     let mut system = instructions(&business, recent_signup);
-    system.push_str(
-        &crate::office::documents::context_block(pool, desk.office, desk.agent, &convo).await,
-    );
-    // Only the apps Airo may fill, in the same ADD format as every bot.
-    let access = crate::office::access::effective(pool, desk.office, desk.agent).await;
-    let apps: Vec<_> = crate::office::context::apps_of(pool, desk.office)
-        .await
-        .into_iter()
-        .filter(|a| access.may_use_app(&a.slug))
+    // What the visitor already told the guided flow.
+    let known: Vec<String> = ["need", "business", "volume", "said"]
+        .iter()
+        .filter_map(|k| {
+            profile
+                .get(*k)
+                .and_then(Value::as_str)
+                .map(|v| format!("{k}: {v}"))
+        })
         .collect();
-    if !apps.is_empty() {
-        let full = crate::office::context::prompt(&business, &apps);
-        if let Some(at) = full.find("\n## Apps you can fill") {
-            system.push_str(&full[at..]);
+    if !known.is_empty() {
+        system.push_str(&format!(
+            "\n## What this visitor told you\n{}\nDon't ask again for what's here. The page shows quick replies for the next question after your reply, so end with an answer, not a question, unless you need one.\n",
+            known.join("\n")
+        ));
+    }
+    if let (Some(office), Some(agent)) = (desk.office, desk.agent) {
+        system
+            .push_str(&crate::office::documents::context_block(pool, office, agent, &convo).await);
+        // Only the apps Airo may fill, in the same ADD format as every bot.
+        let access = crate::office::access::effective(pool, office, agent).await;
+        let apps: Vec<_> = crate::office::context::apps_of(pool, office)
+            .await
+            .into_iter()
+            .filter(|a| access.may_use_app(&a.slug))
+            .collect();
+        if !apps.is_empty() {
+            let full = crate::office::context::prompt(&business, &apps);
+            if let Some(at) = full.find("\n## Apps you can fill") {
+                system.push_str(&full[at..]);
+            }
         }
     }
     let prompt =
@@ -821,26 +1268,29 @@ async fn answer(state: &AppState, desk: &Desk, visitor: Uuid) -> Result<Turn, &'
             .clone()
             .filter(|k| !k.trim().is_empty())
             .ok_or("no AI")?;
-        let proposal = crate::office::budget_gate::ActionProposal {
-            provider: "openrouter".into(),
-            model_or_tool: desk.settings.model.clone(),
-            estimated_credits: TURN_CREDITS,
-            raw_cost_micros: 80,
-            requires_manual_approval: false,
-            action_type: "front_desk_turn".into(),
-        };
-        let gate = crate::office::budget_gate::check_and_deduct(
-            pool,
-            desk.office,
-            &proposal,
-            None,
-            true,
-            crate::office::budget_gate::Spender::new(desk.office, Some(desk.agent)),
-        )
-        .await
-        .map_err(|_| "no credits")?;
-        if !gate.passed {
-            return Err("no credits");
+        // With an office, its credits and caps apply on top of the daily cap.
+        if let (Some(office), Some(agent)) = (desk.office, desk.agent) {
+            let proposal = crate::office::budget_gate::ActionProposal {
+                provider: "openrouter".into(),
+                model_or_tool: desk.settings.model.clone(),
+                estimated_credits: TURN_CREDITS,
+                raw_cost_micros: 80,
+                requires_manual_approval: false,
+                action_type: "front_desk_turn".into(),
+            };
+            let gate = crate::office::budget_gate::check_and_deduct(
+                pool,
+                office,
+                &proposal,
+                None,
+                true,
+                crate::office::budget_gate::Spender::new(office, Some(agent)),
+            )
+            .await
+            .map_err(|_| "no credits")?;
+            if !gate.passed {
+                return Err("no credits");
+            }
         }
         crate::openrouter::call_openrouter(&key, &desk.settings.model, &system, &prompt)
             .await
@@ -848,13 +1298,19 @@ async fn answer(state: &AppState, desk: &Desk, visitor: Uuid) -> Result<Turn, &'
     };
 
     let lines = read_control_lines(&reply);
-    let (text, _, cards) =
-        crate::office::context::apply_records(pool, desk.room, desk.agent, &lines.text).await;
+    let (text, cards) = match (desk.room, desk.agent) {
+        (Some(room), Some(agent)) => {
+            let (text, _, cards) =
+                crate::office::context::apply_records(pool, room, agent, &lines.text).await;
+            (text, cards.len())
+        }
+        _ => (lines.text.clone(), 0),
+    };
     let mut reply = crate::office::context::customer_text(&text)
         .trim()
         .to_string();
     if reply.is_empty() {
-        reply = if cards.is_empty() {
+        reply = if cards == 0 {
             "Sorry, I lost my words there. Could you say that again?".to_string()
         } else {
             "Thanks, that's noted. Someone from the team will be in touch.".to_string()
@@ -866,7 +1322,7 @@ async fn answer(state: &AppState, desk: &Desk, visitor: Uuid) -> Result<Turn, &'
         signup: lines.signup && !recent_signup,
         transfer: lines.transfer,
         profile: lines.profile,
-        records: cards.len(),
+        records: cards,
     })
 }
 
@@ -957,11 +1413,14 @@ fn profile_of(raw: &str) -> Option<Value> {
 }
 
 async fn room_note(state: &AppState, desk: &Desk, text: &str) {
+    let (Some(room), Some(agent)) = (desk.room, desk.agent) else {
+        return;
+    };
     crate::handlers::threads::insert_bot_note(
         &state.pool,
         &state.note_sender,
-        desk.room,
-        desk.agent,
+        room,
+        agent,
         text,
         None,
     )
@@ -970,23 +1429,26 @@ async fn room_note(state: &AppState, desk: &Desk, text: &str) {
 
 /// A line in the office chat, with a button to the Website room.
 async fn office_note(state: &AppState, desk: &Desk, text: &str) {
+    let (Some(office), Some(agent), Some(room)) = (desk.office, desk.agent, desk.room) else {
+        return;
+    };
     let owner: Option<Uuid> =
         sqlx::query_scalar("SELECT owner_user_id FROM workspaces WHERE id = $1")
-            .bind(desk.office)
+            .bind(office)
             .fetch_optional(&state.pool)
             .await
             .ok()
             .flatten();
     let Some(owner) = owner else { return };
-    match crate::office::group::ensure_office_chat(&state.pool, owner, desk.office).await {
+    match crate::office::group::ensure_office_chat(&state.pool, owner, office).await {
         Ok(chat) => {
             crate::handlers::threads::insert_bot_note(
                 &state.pool,
                 &state.note_sender,
                 chat,
-                desk.agent,
+                agent,
                 text,
-                Some(json!([{ "label": "Open Website room", "kind": "open", "target": format!("room:{}", desk.room) }])),
+                Some(json!([{ "label": "Open Website room", "kind": "open", "target": format!("room:{room}") }])),
             )
             .await;
         }
@@ -1132,12 +1594,6 @@ pub async fn run_digest(state: &AppState, any_hour: bool) -> Result<bool, sqlx::
         }
         note.push_str("\nAdd the answers to Airo's facts (this office's documents) and it will know next time.");
     }
-    let desk = Desk {
-        office,
-        agent,
-        room,
-        settings: s,
-    };
     let owner: Option<Uuid> =
         sqlx::query_scalar("SELECT owner_user_id FROM workspaces WHERE id = $1")
             .bind(office)
@@ -1146,17 +1602,17 @@ pub async fn run_digest(state: &AppState, any_hour: bool) -> Result<bool, sqlx::
     let Some(owner) = owner else {
         return Ok(false);
     };
-    match crate::office::group::ensure_office_chat(pool, owner, desk.office).await {
+    match crate::office::group::ensure_office_chat(pool, owner, office).await {
         Ok(chat) => {
             crate::handlers::threads::insert_bot_note(
                 pool,
                 &state.note_sender,
                 chat,
-                desk.agent,
+                agent,
                 &note,
                 Some(json!([
                     { "label": "Open Airo's facts", "kind": "open", "target": "documents" },
-                    { "label": "Open Website room", "kind": "open", "target": format!("room:{}", desk.room) }
+                    { "label": "Open Website room", "kind": "open", "target": format!("room:{room}") }
                 ])),
             )
             .await;
@@ -1336,8 +1792,7 @@ pub async fn admin_get(
     let user = require_admin(&state, &caller).await?;
     let s = settings(&state.pool).await;
     let spent = match s.agent_id {
-        Some(agent) => spent_today(&state.pool, agent).await,
-        None => 0,
+        Some(_) | None => ai_spent_today(&state.pool).await,
     };
     let offices: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT id, name FROM workspaces WHERE owner_user_id = $1 AND deleted_at IS NULL
@@ -1482,8 +1937,7 @@ pub async fn admin_set(
     tx.commit().await?;
     let s = settings(&state.pool).await;
     let spent = match s.agent_id {
-        Some(agent) => spent_today(&state.pool, agent).await,
-        None => 0,
+        Some(_) | None => ai_spent_today(&state.pool).await,
     };
     Ok(Json(json!({ "settings": settings_json(&s, spent) })).into_response())
 }
@@ -1505,7 +1959,7 @@ pub async fn admin_stats(
 ) -> Result<Response, AppError> {
     require_admin(&state, &caller).await?;
     let days = q.days.unwrap_or(7).clamp(1, 90);
-    let row: (i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+    let row: (i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
         "WITH v AS (
              SELECT id, user_id, linked_at FROM visitors
              WHERE created_at > now() - make_interval(days => $1)
@@ -1520,6 +1974,8 @@ pub async fn admin_stats(
            (SELECT COUNT(DISTINCT visitor_id) FROM visitor_events
               WHERE kind = 'chat_started' AND visitor_id IN (SELECT id FROM v)),
            (SELECT COUNT(*) FROM counts WHERE sent >= 3),
+           (SELECT COUNT(DISTINCT visitor_id) FROM visitor_events
+              WHERE kind = 'office_ready' AND visitor_id IN (SELECT id FROM v)),
            (SELECT COUNT(DISTINCT visitor_id) FROM visitor_events
               WHERE kind = 'cta_shown' AND visitor_id IN (SELECT id FROM v)),
            (SELECT COUNT(DISTINCT visitor_id) FROM visitor_events
@@ -1573,11 +2029,12 @@ pub async fn admin_stats(
         ("visits", row.0),
         ("chatted", row.1),
         ("three_messages", row.2),
-        ("saw_get_started", row.3),
-        ("clicked_get_started", row.4),
-        ("signed_up", row.5),
-        ("set_up_office", row.6),
-        ("first_task", row.7),
+        ("office_in_chat", row.3),
+        ("saw_get_started", row.4),
+        ("clicked_get_started", row.5),
+        ("signed_up", row.6),
+        ("set_up_office", row.7),
+        ("first_task", row.8),
     ];
     Ok(Json(json!({
         "days": days,
@@ -1586,7 +2043,7 @@ pub async fn admin_stats(
             "today": today,
             "month": month,
             "period": period,
-            "per_signup": if row.5 > 0 { Some(period / row.5) } else { None },
+            "per_signup": if row.6 > 0 { Some(period / row.6) } else { None },
         },
         "survey": survey.into_iter().map(|(d,)| d).collect::<Vec<_>>(),
     }))

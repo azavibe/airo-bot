@@ -46,6 +46,7 @@ const STEP_LABELS: Record<string, string> = {
   visits: 'Visited',
   chatted: 'Started a chat',
   three_messages: 'Wrote 3+ messages',
+  office_in_chat: 'Set up an office in the chat',
   saw_get_started: 'Saw Get started',
   clicked_get_started: 'Clicked Get started',
   signed_up: 'Signed up',

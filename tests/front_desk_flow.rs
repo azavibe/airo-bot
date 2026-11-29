@@ -227,9 +227,11 @@ async fn airo_answers_visitors_and_the_admin_sees_the_funnel(pool: PgPool) {
     let calls = Arc::new(AtomicUsize::new(0));
     let state = desk_state(pool.clone(), calls.clone());
 
-    // Closed until the admin opens it.
+    // On from the start (the guided flow needs no office), opening with
+    // quick replies.
     let res = send_with_state(state.clone(), get_request("/api/front-desk", None)).await;
-    assert_eq!(res.body["enabled"], false);
+    assert_eq!(res.body["enabled"], true);
+    assert!(res.body["chips"].as_array().is_some_and(|c| c.len() >= 4));
     let (_admin, office, room) = open_desk(&state, json!({})).await;
     let res = send_with_state(state.clone(), get_request("/api/front-desk", None)).await;
     assert_eq!(res.body["enabled"], true);
@@ -540,61 +542,70 @@ async fn limits_come_before_any_ai_call(pool: PgPool) {
     let state = desk_state(pool.clone(), calls.clone());
     let (admin, office, _) = open_desk(&state, json!({ "visitor_daily_messages": 1 })).await;
 
-    // One message a day per visitor.
+    // One AI answer a day per visitor; then the guided flow carries on, at
+    // no cost.
     let ana = arrive(&state, "203.0.113.5").await;
-    assert_eq!(
-        say(&state, &ana, "203.0.113.5", "hello").await["limited"],
-        false
-    );
+    let first = say(&state, &ana, "203.0.113.5", "hello").await;
+    assert_eq!(first["ai"], true);
     let over = say(&state, &ana, "203.0.113.5", "hello again").await;
-    assert_eq!(over["limited"], true);
+    assert_eq!(over["limited"], false);
+    assert_eq!(over["ai"], false);
+    assert!(
+        over["chips"].as_array().is_some_and(|c| !c.is_empty()),
+        "{over}"
+    );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
     // An address gets three visitors' worth: new cookies don't get around it.
     for _ in 0..2 {
         let next = arrive(&state, "203.0.113.5").await;
-        assert_eq!(
-            say(&state, &next, "203.0.113.5", "hi").await["limited"],
-            false
-        );
+        assert_eq!(say(&state, &next, "203.0.113.5", "hi").await["ai"], true);
     }
     let fourth = arrive(&state, "203.0.113.5").await;
-    assert_eq!(
-        say(&state, &fourth, "203.0.113.5", "hi").await["limited"],
-        true
-    );
+    assert_eq!(say(&state, &fourth, "203.0.113.5", "hi").await["ai"], false);
     let elsewhere = arrive(&state, "198.51.100.7").await;
     assert_eq!(
-        say(&state, &elsewhere, "198.51.100.7", "hi").await["limited"],
-        false
+        say(&state, &elsewhere, "198.51.100.7", "hi").await["ai"],
+        true
     );
     assert_eq!(calls.load(Ordering::SeqCst), 4);
 
-    // The daily cap closes the desk.
-    let agent: Uuid = sqlx::query_scalar(
-        "SELECT value::uuid FROM app_settings WHERE key = 'front_desk_agent_id'",
+    // The daily cap stops AI answers (4 so far, 8 credits each); the guided
+    // flow still works.
+    let (status, _) = api(
+        &state,
+        "POST",
+        "/api/admin/front-desk",
+        json!({ "daily_cap_credits": 32 }),
+        &admin,
     )
-    .fetch_one(&pool)
-    .await
-    .expect("agent");
-    sqlx::query(
-        "INSERT INTO credit_ledger (workspace_id, provider, model_or_tool, credits_charged, raw_cost_micros, office_id, agent_id)
-         VALUES ($1, 'openrouter', 'test', 8000, 0, $1, $2)",
-    )
-    .bind(office)
-    .bind(agent)
-    .execute(&pool)
-    .await
-    .expect("spend");
+    .await;
+    assert_eq!(status, StatusCode::OK);
     let res = send_with_state(state.clone(), get_request("/api/front-desk", None)).await;
-    assert_eq!(res.body["enabled"], false);
+    assert_eq!(res.body["enabled"], true);
+    assert_eq!(res.body["ai"], false);
     let late = arrive(&state, "192.0.2.9").await;
-    let closed = say(&state, &late, "192.0.2.9", "hi").await;
-    assert_eq!(closed["limited"], true);
-    assert_eq!(closed["why"], "closed");
+    let guided = say(&state, &late, "192.0.2.9", "hi").await;
+    assert_eq!(guided["ai"], false);
+    assert_eq!(guided["limited"], false);
     assert_eq!(calls.load(Ordering::SeqCst), 4);
     let (_, desk) = api(&state, "GET", "/api/admin/front-desk", json!({}), &admin).await;
-    assert_eq!(desk["settings"]["spent_today"], 8000);
+    assert_eq!(desk["settings"]["spent_today"], 32);
+
+    // Switched off: visitors get sign-up instead.
+    let (status, _) = api(
+        &state,
+        "POST",
+        "/api/admin/front-desk",
+        json!({ "enabled": false }),
+        &admin,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let closed = say(&state, &late, "192.0.2.9", "anyone there?").await;
+    assert_eq!(closed["limited"], true);
+    assert_eq!(closed["why"], "closed");
+    let _ = office;
 
     // Settings out of range are refused.
     let (status, _) = api(
@@ -753,4 +764,163 @@ async fn the_morning_digest_reports_the_day_once(pool: PgPool) {
     assert!(!airobot::front_desk::run_digest(&state, true)
         .await
         .expect("digest"));
+}
+
+async fn tap(state: &AppState, cookie: &str, chip: &str) -> Value {
+    let res = send_with_state(
+        state.clone(),
+        visitor_request(
+            "POST",
+            "/api/front-desk/messages",
+            json!({ "chip": chip }),
+            Some(cookie),
+            "203.0.113.5",
+        ),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{chip}: {}", res.text);
+    res.body
+}
+
+fn chip_ids(answer: &Value) -> Vec<String> {
+    answer["chips"]
+        .as_array()
+        .map(|c| {
+            c.iter()
+                .filter_map(|x| x["id"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[sqlx::test]
+async fn the_guided_flow_needs_no_ai_and_sets_up_an_office(pool: PgPool) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let state = desk_state(pool.clone(), calls.clone());
+    let (_admin, office, _) = open_desk(&state, json!({})).await;
+    let ana = arrive(&state, "203.0.113.5").await;
+
+    // Quick replies all the way to the offer, without one AI call.
+    let business = tap(&state, &ana, "start.leads").await;
+    assert_eq!(
+        business["reply"],
+        "Got it, following up on leads. What kind of business is it?"
+    );
+    assert!(chip_ids(&business).contains(&"business.salon".to_string()));
+    let volume = tap(&state, &ana, "business.salon").await;
+    assert!(chip_ids(&volume).contains(&"volume.small".to_string()));
+    let offer = tap(&state, &ana, "volume.small").await;
+    assert!(offer["reply"].as_str().unwrap_or("").starts_with("For a salon, spa or clinic, I'd start you with a Sales Lead, working in a lead pipeline"), "{offer}");
+    // Setting it up is the page's job: what to set up comes with the answer.
+    let setup = tap(&state, &ana, "offer.setup").await;
+    assert_eq!(setup["step"], "setting_up");
+    assert_eq!(setup["action"]["kind"], "setup");
+    assert_eq!(setup["action"]["teams"], json!(["sales"]));
+    assert_eq!(setup["action"]["business_type"], "salon, spa or clinic");
+    // ...and tells Airo when it's done, which isn't shown as a message.
+    let done = tap(&state, &ana, "system.done").await;
+    assert_eq!(done["step"], "done");
+    assert!(chip_ids(&done).contains(&"done.account".to_string()));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    // A choice that isn't offered is refused.
+    let bad = send_with_state(
+        state.clone(),
+        visitor_request(
+            "POST",
+            "/api/front-desk/messages",
+            json!({ "chip": "offer.nope" }),
+            Some(&ana),
+            "203.0.113.5",
+        ),
+    )
+    .await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+
+    // A typed answer the flow expects lands in the flow, also without AI.
+    let ben = arrive(&state, "198.51.100.7").await;
+    tap(&state, &ben, "start.customers").await;
+    let other = tap(&state, &ben, "business.other").await;
+    assert_eq!(other["step"], "business_other");
+    let typed = say(&state, &ben, "198.51.100.7", "Dog grooming").await;
+    assert_eq!(typed["step"], "volume");
+    tap(&state, &ben, "volume.medium").await;
+    // Asking for a person: the email is checked, then they become a lead.
+    let person = tap(&state, &ben, "offer.person").await;
+    assert_eq!(person["step"], "person");
+    let wrong = say(&state, &ben, "198.51.100.7", "not an email").await;
+    assert_eq!(wrong["step"], "bad_email");
+    let right = say(&state, &ben, "198.51.100.7", "ben@groomers.example").await;
+    assert_eq!(right["step"], "person_done");
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let contact: (String, String) = sqlx::query_as(
+        "SELECT email, source FROM contacts WHERE workspace_id = $1 AND email = 'ben@groomers.example'",
+    )
+    .bind(office)
+    .fetch_one(&pool)
+    .await
+    .expect("a lead in the front desk office");
+    assert_eq!(contact.1, "website");
+    let profile: Value = sqlx::query_scalar(
+        "SELECT v.profile FROM visitors v JOIN visitor_messages m ON m.visitor_id = v.id
+         WHERE m.body = 'Dog grooming'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("profile");
+    assert_eq!(profile["business"], "Dog grooming");
+    assert_eq!(profile["team"], "support");
+    assert_eq!(profile["email"], "ben@groomers.example");
+
+    // The funnel counts the office set up in the chat.
+    let admin = sign_in(&state, "owner@example.com", "owner", None).await;
+    let (_, stats) = api(
+        &state,
+        "GET",
+        "/api/admin/front-desk/stats?days=7",
+        json!({}),
+        &admin,
+    )
+    .await;
+    let in_chat = stats["funnel"]
+        .as_array()
+        .and_then(|f| f.iter().find(|s| s["step"] == "office_in_chat"))
+        .and_then(|s| s["count"].as_i64());
+    assert_eq!(in_chat, Some(1));
+}
+
+#[sqlx::test]
+async fn without_an_office_airo_uses_the_built_in_facts(pool: PgPool) {
+    // No front desk office chosen: AI answers from the starter facts.
+    let mut with_ai = common::state(pool.clone());
+    with_ai.local_ai = Some(Arc::new(|req: airobot::local::LocalAiRequest| {
+        Box::pin(async move {
+            assert!(req
+                .system
+                .contains("You are Airo, the AI front desk of Airobot."));
+            assert!(req
+                .system
+                .contains("Airobot is a virtual office of AI bots"));
+            Ok("It runs your sales, bookings and support in one chat.".to_string())
+        }) as airobot::local::LocalAiFuture
+    }));
+    let ana = arrive(&with_ai, "203.0.113.5").await;
+    let answer = say(&with_ai, &ana, "203.0.113.5", "What is this exactly?").await;
+    assert_eq!(answer["ai"], true);
+    assert_eq!(
+        answer["reply"],
+        "It runs your sales, bookings and support in one chat."
+    );
+    // The flow's next question follows as quick replies.
+    assert_eq!(answer["step"], "start");
+
+    // No AI at all: the flow keeps what was said and carries on.
+    let plain = common::state(pool.clone());
+    let res = send_with_state(plain.clone(), get_request("/api/front-desk", None)).await;
+    assert_eq!(res.body["enabled"], true);
+    assert_eq!(res.body["ai"], false);
+    let ben = arrive(&plain, "198.51.100.7").await;
+    let guided = say(&plain, &ben, "198.51.100.7", "I run a bakery").await;
+    assert_eq!(guided["ai"], false);
+    assert_eq!(guided["step"], "noted_need");
+    assert!(chip_ids(&guided).contains(&"start.customers".to_string()));
 }

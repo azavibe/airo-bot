@@ -1,0 +1,290 @@
+{
+  "teams": {
+    "support": {
+      "bot": "a Support Agent",
+      "app": "a support inbox"
+    },
+    "sales": {
+      "bot": "a Sales Lead",
+      "app": "a lead pipeline"
+    },
+    "finance": {
+      "bot": "a Finance Manager",
+      "app": "quotes and invoices"
+    },
+    "bookings": {
+      "bot": "a Scheduler",
+      "app": "an appointments book"
+    },
+    "marketing": {
+      "bot": "a Studio Producer",
+      "app": "a social studio"
+    }
+  },
+  "nodes": {
+    "start": {
+      "say": "Hi, I'm Airo. I set up AI offices for small businesses: a team of bots that answers customers, follows up on leads and keeps the paperwork moving. What would you like yours to take off your plate first?",
+      "expects": "need",
+      "chips": [
+        {
+          "id": "customers",
+          "label": "Answering customers",
+          "set": {
+            "need": "answering customers",
+            "team": "support"
+          },
+          "next": "business"
+        },
+        {
+          "id": "leads",
+          "label": "Following up on leads",
+          "set": {
+            "need": "following up on leads",
+            "team": "sales"
+          },
+          "next": "business"
+        },
+        {
+          "id": "invoices",
+          "label": "Quotes and invoices",
+          "set": {
+            "need": "quotes and invoices",
+            "team": "finance"
+          },
+          "next": "business"
+        },
+        {
+          "id": "bookings",
+          "label": "Taking bookings",
+          "set": {
+            "need": "taking bookings",
+            "team": "bookings"
+          },
+          "next": "business"
+        },
+        {
+          "id": "social",
+          "label": "Social media posts",
+          "set": {
+            "need": "social media posts",
+            "team": "marketing"
+          },
+          "next": "business"
+        }
+      ]
+    },
+    "business": {
+      "say": "Got it, {need}. What kind of business is it?",
+      "expects": "business",
+      "next": "volume",
+      "chips": [
+        {
+          "id": "salon",
+          "label": "Salon, spa or clinic",
+          "set": {
+            "business": "salon, spa or clinic"
+          },
+          "next": "volume"
+        },
+        {
+          "id": "food",
+          "label": "Shop, café or restaurant",
+          "set": {
+            "business": "shop, café or restaurant"
+          },
+          "next": "volume"
+        },
+        {
+          "id": "trades",
+          "label": "Trades or home services",
+          "set": {
+            "business": "trades or home services business"
+          },
+          "next": "volume"
+        },
+        {
+          "id": "agency",
+          "label": "Agency or freelancer",
+          "set": {
+            "business": "agency or freelance business"
+          },
+          "next": "volume"
+        },
+        {
+          "id": "store",
+          "label": "Online store",
+          "set": {
+            "business": "online store"
+          },
+          "next": "volume"
+        },
+        {
+          "id": "other",
+          "label": "Something else",
+          "next": "business_other"
+        }
+      ]
+    },
+    "business_other": {
+      "say": "What does your business do, in a few words?",
+      "expects": "business",
+      "next": "volume"
+    },
+    "volume": {
+      "say": "Thanks. Roughly how many customers do you deal with in a week?",
+      "chips": [
+        {
+          "id": "small",
+          "label": "Under 20",
+          "set": {
+            "volume": "under 20 a week"
+          },
+          "next": "offer"
+        },
+        {
+          "id": "medium",
+          "label": "20 to 100",
+          "set": {
+            "volume": "20 to 100 a week"
+          },
+          "next": "offer"
+        },
+        {
+          "id": "large",
+          "label": "More than 100",
+          "set": {
+            "volume": "more than 100 a week"
+          },
+          "next": "offer"
+        }
+      ]
+    },
+    "offer": {
+      "say": "For a {business}, I'd start you with {bot}, working in {app}, plus the Architect, who hands each request to the right bot. They ask you before anything goes out. Shall I set it up now? It takes a few seconds and needs no email.",
+      "chips": [
+        {
+          "id": "setup",
+          "label": "Set it up",
+          "action": "setup",
+          "next": "setting_up"
+        },
+        {
+          "id": "how",
+          "label": "How does it work?",
+          "next": "how"
+        },
+        {
+          "id": "person",
+          "label": "Talk to a person",
+          "next": "person"
+        }
+      ]
+    },
+    "how": {
+      "say": "You write what you need in one team chat. The Architect hands it to the right bot, and the bots keep their work in simple apps you can open any time. Payments and messages to your customers wait for your OK. Want to see it with your own business?",
+      "chips": [
+        {
+          "id": "setup",
+          "label": "Set it up",
+          "action": "setup",
+          "next": "setting_up"
+        },
+        {
+          "id": "person",
+          "label": "Talk to a person",
+          "next": "person"
+        }
+      ]
+    },
+    "setting_up": {
+      "say": "Setting up your office…"
+    },
+    "done": {
+      "say": "Your office is ready, with {bot} and {app}. Have a look around: anything you add is yours. The bots start working as soon as you create your account, and everything you set up comes with you.",
+      "chips": [
+        {
+          "id": "account",
+          "label": "Create my account",
+          "action": "signup"
+        },
+        {
+          "id": "apps",
+          "label": "Open my apps",
+          "action": "apps"
+        },
+        {
+          "id": "ask",
+          "label": "Ask a question",
+          "next": "ask"
+        }
+      ]
+    },
+    "setup_failed": {
+      "say": "That didn't work just now. You can try again, or leave your email and someone from the team will help.",
+      "chips": [
+        {
+          "id": "setup",
+          "label": "Try again",
+          "action": "setup",
+          "next": "setting_up"
+        },
+        {
+          "id": "person",
+          "label": "Talk to a person",
+          "next": "person"
+        }
+      ]
+    },
+    "person": {
+      "say": "Of course. What's the best email for someone from the team to reach you?",
+      "expects": "email",
+      "next": "person_done"
+    },
+    "person_done": {
+      "say": "Thanks! Someone from the team will write to you soon. While you wait, want me to set up an office for you to look around?",
+      "chips": [
+        {
+          "id": "setup",
+          "label": "Set it up",
+          "action": "setup",
+          "next": "setting_up"
+        },
+        {
+          "id": "no",
+          "label": "No thanks",
+          "next": "end"
+        }
+      ]
+    },
+    "bad_email": {
+      "say": "That doesn't look like an email address. Could you type it again?",
+      "expects": "email",
+      "next": "person_done"
+    },
+    "end": {
+      "say": "Sure. I'm here if you have questions.",
+      "chips": [
+        {
+          "id": "ask",
+          "label": "Ask a question",
+          "next": "ask"
+        }
+      ]
+    },
+    "ask": {
+      "say": "Go ahead, ask me anything about Airobot.",
+      "expects": "question"
+    },
+    "noted": {
+      "say": "Thanks, that helps. What kind of business is it?",
+      "expects": "business",
+      "next": "volume",
+      "chips_from": "business"
+    },
+    "noted_need": {
+      "say": "Thanks, I've noted that. To point you the right way: what would you like your office to take off your plate first?",
+      "expects": "need",
+      "chips_from": "start"
+    }
+  }
+}
