@@ -95,6 +95,15 @@ docker compose up -d
 docker compose logs -f app   # Ctrl-C to leave
 ```
 
+**Mail not set up yet?** The server can print a one-time sign-in link for
+you (it works once, for 3 hours):
+
+```sh
+docker compose exec app airobot sign-in-link you@example.com
+```
+
+Open it in your browser. The first account that signs in is the admin.
+
 If the app stops right away, its last log line says which setting is missing
 or wrong. When it's up, open `https://<your domain>/health` (it says `ok`),
 then the site itself. **The first account that signs in is the platform's

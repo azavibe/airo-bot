@@ -27,6 +27,8 @@ interface WorkflowsViewProps {
   onProceduresChanged: () => Promise<void>;
   onOpenOnboard: () => void;
   bottomDock?: React.ReactNode;
+  /** Opens with a new playbook's form (someone who just started a guest office to write one). */
+  startCreating?: boolean;
 }
 
 type Feedback = { kind: 'ok' | 'error'; title: string; detail?: string } | null;
@@ -87,12 +89,13 @@ export const WorkflowsView: React.FC<WorkflowsViewProps> = ({
   onProceduresChanged,
   onOpenOnboard,
   bottomDock,
+  startCreating,
 }) => {
   const [selectedProcId, setSelectedProcId] = useState<string | null>(procedures[0]?.id || null);
   const [isRunning, setIsRunning] = useState<string | null>(null);
   const [evolvingId, setEvolvingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
-  const [editor, setEditor] = useState<EditorMode>(null);
+  const [editor, setEditor] = useState<EditorMode>(startCreating ? { kind: 'create' } : null);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [draftKey, setDraftKey] = useState('');
   const [isSaving, setIsSaving] = useState(false);

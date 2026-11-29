@@ -504,9 +504,12 @@ export const ConnectionsView: React.FC<ConnectionsViewProps> = ({
   if (isGuest) {
     return (
       <div className="p-6 text-center space-y-3">
-        <p className="text-sm text-neutral-300">Sign in to connect Gmail, Calendar, Sheets, Stripe, Shopify and webhooks.</p>
-        <button onClick={onRequireAuth} className="px-4 py-2 rounded-full bg-accent text-accent-fg text-xs font-medium">
-          Sign in
+        <p className="text-sm text-neutral-300 max-w-md mx-auto">
+          Create your account to connect Gmail, Calendar, Sheets, Stripe, Shopify and webhooks. Everything you’ve made
+          so far comes with you.
+        </p>
+        <button onClick={onRequireAuth} className="px-4 py-2 rounded-full bg-accent text-accent-fg text-xs font-semibold">
+          Create your account
         </button>
       </div>
     );

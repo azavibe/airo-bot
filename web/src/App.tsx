@@ -23,7 +23,8 @@ import { keepGuestDraft, takeGuestDraft } from './utils/guestDraft';
 import { takeHandoff, useFrontDesk } from './state/frontDesk';
 import { FrontDeskChat } from './components/FrontDeskChat';
 import { SignupQuestion, signupQuestionAsked } from './components/SignupQuestion';
-import { Theme, applyTheme, cacheTheme, loadCachedTheme, normalizeTheme, reapplyTheme, watchSystemMode, DEFAULT_THEME } from './utils/theme';
+import { GuestBanner } from './components/GuestWelcome';
+import { Theme, applyTheme, cacheTheme, loadCachedTheme, normalizeTheme, reapplyTheme, watchSystemMode } from './utils/theme';
 import { VoiceSettings, loadVoiceSettings, speak } from './utils/voice';
 import {
   Thread,
@@ -271,10 +272,32 @@ export const App: React.FC = () => {
   const showError = (text: string) => setNotice({ kind: 'error', text });
   const showOk = (text: string) => setNotice({ kind: 'ok', text });
 
+  // Not signed in at all (a visitor): pages show examples, Airo answers.
   const isGuest = userProfile?.authenticated === false;
+  // A guest account: made the first time a visitor creates something;
+  // everything works except AI credits and outside connections, and signing
+  // up keeps it all (guest.rs).
+  const isTrial = !!userProfile?.guest;
 
   // Airo (the front desk) answers visitors; see state/frontDesk.ts.
-  const desk = useFrontDesk(isGuest);
+  const desk = useFrontDesk(isGuest || isTrial);
+  // A guest account sees Airo in the middle until it opens a room; the
+  // menu's Airo entry brings it back.
+  const [airoOpen, setAiroOpen] = useState(true);
+  const showDesk = desk.enabled && (isGuest || (isTrial && airoOpen));
+  // A form to open once the guest office exists (the page's first action).
+  const [startForm, setStartForm] = useState<'contact' | 'playbook' | null>(null);
+  // Set first: the page switches to the real one while the account is made.
+  const startHere = (form: 'contact' | 'playbook') => {
+    setStartForm(form);
+    void ensureAccount().then(({ ok }) => {
+      if (!ok) setStartForm(null);
+    });
+  };
+  const selectRoom = (id: string) => {
+    setActiveThreadId(id);
+    setAiroOpen(false);
+  };
 
   // Right after sign-up, what the visitor told Airo sets up their first
   // office, so nothing is asked twice. Otherwise a message written before
@@ -396,6 +419,7 @@ export const App: React.FC = () => {
   const handleTabChange = (tab: Tab) => {
     // Going anywhere closes the office setup shown in the main area.
     setIsOnboardOpen(false);
+    setStartForm(null);
     setActiveTab(tab);
     const path =
       tab === 'apps' && activeAppSlug
@@ -410,7 +434,7 @@ export const App: React.FC = () => {
 
   /** Opens Settings at one section (its own address, so Back works). */
   const openSettings = (section?: SettingsSection) => {
-    const next = section ?? (isGuest ? 'appearance' : 'account');
+    const next = section ?? 'account';
     setSettingsSection(next);
     setActiveTab('settings');
     if (window.location.pathname !== SETTINGS_PATHS[next]) {
@@ -420,9 +444,43 @@ export const App: React.FC = () => {
 
   // Guests can look around, but anything that writes needs an account:
   // send them to sign-in instead of letting the action fail silently.
+  /** A guest account for a visitor, made the first time they create
+   *  something, so nothing they make is lost; resolves with their first
+   *  office. Already signed in (or a guest): nothing to do. */
+  const ensureAccount = async (): Promise<{ ok: boolean; office: Office | null }> => {
+    if (!isGuest) return { ok: true, office: null };
+    try {
+      const res = await fetch('/api/guest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ idempotency_key: newKey() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showError(data.error || tr('Couldn’t start a guest office. Create an account instead.'));
+        openAuth('start');
+        return { ok: false, office: null };
+      }
+      await fetchInitialData();
+      const list = await fetch('/api/offices', { headers: { Accept: 'application/json' } })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
+      const office: Office | null = (list?.offices ?? []).find((o: Office) => o.primary) ?? null;
+      showOk(tr('Your guest office is ready. Create your account any time to keep it.'));
+      return { ok: true, office };
+    } catch {
+      showError(tr('Could not reach the server. Check your connection and try again.'));
+      return { ok: false, office: null };
+    }
+  };
+
   const openOfficeSetup = (target: { mode: 'new' | 'setup'; office?: Office }) => {
     if (isGuest) {
-      setIsAuthModalOpen(true);
+      void ensureAccount().then(({ ok, office }) => {
+        if (!ok) return;
+        setOnboardTarget(office ? { mode: 'setup', office } : { mode: 'new' });
+        setIsOnboardOpen(true);
+      });
     } else {
       setOnboardTarget(target);
       setIsOnboardOpen(true);
@@ -492,12 +550,16 @@ export const App: React.FC = () => {
 
     if (uData) {
       setUserProfile(uData as UserProfile);
-      // A signed-in account's theme wins over this device's cache.
-      if ((uData as UserProfile).authenticated) {
-        const accountTheme = uData.ui_theme ? normalizeTheme(uData.ui_theme) : DEFAULT_THEME;
+      // A signed-in account's theme wins over this device's cache; an
+      // account that never saved one (a new one, a guest) keeps the look
+      // already chosen on this device.
+      if ((uData as UserProfile).authenticated && uData.ui_theme) {
+        const accountTheme = normalizeTheme(uData.ui_theme);
         setTheme(accountTheme);
         applyTheme(accountTheme);
         cacheTheme(accountTheme);
+      }
+      if ((uData as UserProfile).authenticated) {
         // The same for the language the app is shown in.
         applyAccountLanguage((uData as UserProfile).ui_language);
       }
@@ -800,7 +862,7 @@ export const App: React.FC = () => {
   };
 
   const handleSendMessage = async (text: string) => {
-    if (isGuest) {
+    if (isGuest || (isTrial && showDesk)) {
       // Airo answers when the front desk is open; otherwise (or over a
       // limit) the message is kept and sign-up opens.
       if (desk.enabled && (await desk.send(text))) return;
@@ -1022,10 +1084,7 @@ export const App: React.FC = () => {
   /** Adds one ready-made app to the office in view. Unlike office setup it
    *  renames nothing and starts no bots. */
   const handleInstallApp = async (kind: 'crm' | 'social' | 'finance') => {
-    if (isGuest) {
-      setIsAuthModalOpen(true);
-      return;
-    }
+    if (isGuest && !(await ensureAccount()).ok) return;
     try {
       const data = await postJson(`/api/office/apps/install${officeQs()}`, { kind, idempotency_key: newKey() });
       await loadApps();
@@ -1209,7 +1268,12 @@ export const App: React.FC = () => {
   // A bot's settings, and a new bot, open in the Bots page (not a dialog).
   const openNewBot = (office?: Office) => {
     if (isGuest) {
-      setIsAuthModalOpen(true);
+      void ensureAccount().then(({ ok, office: first }) => {
+        if (!ok || !first) return;
+        setEditingBot(null);
+        setNewBotOffice(first);
+        handleTabChange('bots');
+      });
       return;
     }
     const target = office ?? officeOfThread(activeThreadId) ?? offices.find((o) => o.primary) ?? null;
@@ -1294,7 +1358,7 @@ export const App: React.FC = () => {
         // A room, e.g. "Open Phone calls" under a call's summary.
         const id = action.target.slice(5);
         if (threads.some((t) => t.id === id)) {
-          setActiveThreadId(id);
+          selectRoom(id);
           handleTabChange('chat');
         }
       } else if ((action.target === 'documents' || action.target === 'memory') && office)
@@ -1320,7 +1384,7 @@ export const App: React.FC = () => {
   const openOffice = (office: Office) => {
     const chat = threads.find((t) => t.workspace_id === office.id && t.kind === 'office');
     if (chat) {
-      setActiveThreadId(chat.id);
+      selectRoom(chat.id);
       handleTabChange('chat');
     }
   };
@@ -1403,6 +1467,15 @@ export const App: React.FC = () => {
     offices,
     threads,
     activeThreadId,
+    isTrial,
+    onOpenAiro:
+      isGuest || isTrial
+        ? () => {
+            setAiroOpen(true);
+            handleTabChange('chat');
+          }
+        : undefined,
+    airoActive: activeTab === 'chat' && (isGuest || (isTrial && airoOpen)),
     pendingApprovalsCount,
     userProfile,
     activeTab,
@@ -1469,6 +1542,9 @@ export const App: React.FC = () => {
           />
         </div>
       )}
+      {/* A guest account: what signing up keeps, one tap away. */}
+      {isTrial && <GuestBanner until={userProfile?.guest_until} onCreate={() => openAuth('start')} />}
+
       {/* 1-Tap Mobile Push Notification Banner */}
       {showPushBanner && (
         <div className="mb-2 px-3.5 py-2 rounded-xl bg-purple-950/80 border border-purple-500/30 backdrop-blur-md flex items-center justify-between text-xs text-purple-200 animate-fade-in flex-shrink-0">
@@ -1509,7 +1585,7 @@ export const App: React.FC = () => {
               {...sidebarProps}
               rail={sidebarRail}
               onToggleRail={toggleSidebarRail}
-              onSelectThread={(id) => setActiveThreadId(id)}
+              onSelectThread={selectRoom}
               onOpenOffice={openOffice}
               onNewOffice={() => openOfficeSetup({ mode: 'new' })}
               onOpenSearch={() => setIsSearchOpen(true)}
@@ -1550,7 +1626,7 @@ export const App: React.FC = () => {
             {/* Center Column: Chat Stream (col-span-5) */}
             <div className={`h-full min-h-0 col-span-12 overflow-hidden ${sidebarRail ? 'md:col-span-6' : 'md:col-span-5'}`}>
               <div className="glass-panel h-full min-h-0 overflow-hidden flex flex-col">
-                {isGuest && desk.enabled ? (
+                {showDesk ? (
                   <FrontDeskChat desk={desk} onUseExample={setComposerText} onAuth={openAuth} bottomDock={dockElement} />
                 ) : (
                 <ChatStream
@@ -1612,6 +1688,8 @@ export const App: React.FC = () => {
                   onAddApp={() => handleTabChange('apps')}
                   wallet={wallet}
                   localMode={!!userProfile?.local_mode}
+                  guest={isGuest || isTrial}
+                  onCreateAccount={() => openAuth('start')}
                   onNavigateTab={handleTabChange}
                 />
               </div>
@@ -1656,7 +1734,7 @@ export const App: React.FC = () => {
             <div className="glass-panel h-full min-h-0 overflow-hidden flex flex-col">
               <Suspense fallback={null}>
                 {isGuest ? (
-                  <GuestApprovals onAuth={openAuth} bottomDock={dockElement} />
+                  <GuestApprovals onAuth={openAuth} bottomDock={dockElement} onTry={() => openOfficeSetup({ mode: 'new' })} />
                 ) : (
                 <ApprovalsView
                   approvals={approvals}
@@ -1675,7 +1753,7 @@ export const App: React.FC = () => {
             <div className="glass-panel h-full min-h-0 overflow-hidden flex flex-col">
               <Suspense fallback={null}>
                 {isGuest ? (
-                  <GuestBots onAuth={openAuth} bottomDock={dockElement} />
+                  <GuestBots onAuth={openAuth} bottomDock={dockElement} onTry={() => openOfficeSetup({ mode: 'new' })} />
                 ) : (
                 <BotsView
                   agents={agents}
@@ -1710,9 +1788,10 @@ export const App: React.FC = () => {
             <div className="glass-panel h-full min-h-0 overflow-hidden flex flex-col">
               <Suspense fallback={null}>
                 {isGuest ? (
-                  <GuestContacts onAuth={openAuth} bottomDock={dockElement} />
+                  <GuestContacts onAuth={openAuth} bottomDock={dockElement} onTry={() => startHere('contact')} />
                 ) : (
                 <ContactsView
+                  startAdding={startForm === 'contact'}
                   office={activeOffice ?? offices.find((o) => o.primary) ?? null}
                   bottomDock={dockElement}
                 />
@@ -1727,14 +1806,16 @@ export const App: React.FC = () => {
             <div className="glass-panel h-full min-h-0 overflow-hidden flex flex-col">
               <Suspense fallback={null}>
                 {isGuest && procedures.length === 0 ? (
-                  <GuestWorkflows onAuth={openAuth} bottomDock={dockElement} />
+                  <GuestWorkflows onAuth={openAuth} bottomDock={dockElement} onTry={() => startHere('playbook')} />
                 ) : (
                 <WorkflowsView
                   procedures={procedures}
                   focusId={focusWorkflowId}
                   currentUserId={userProfile?.id}
+                  key={isGuest ? 'visitor' : 'member'}
+                  startCreating={startForm === 'playbook'}
                   isGuest={isGuest}
-                  onRequireAuth={() => setIsAuthModalOpen(true)}
+                  onRequireAuth={() => startHere('playbook')}
                   onEvolveProcedure={handleEvolveProcedure}
                   onProceduresChanged={refreshProcedures}
                   onOpenOnboard={openOnboard}
@@ -1768,7 +1849,9 @@ export const App: React.FC = () => {
                   threads={threads}
                   initialOfficeId={(officeOfThread(activeThreadId) ?? offices.find((o) => o.primary))?.id}
                   isGuest={isGuest}
-                  onRequireAuth={() => setIsAuthModalOpen(true)}
+                  isTrial={isTrial}
+                  onAuth={openAuth}
+                  onRequireAuth={() => openAuth('start')}
                   onNotice={(kind, text) => (kind === 'ok' ? showOk(text) : showError(text))}
                   onOpenDevices={() => setIsConnectModalOpen(true)}
                   bottomDock={dockElement}
@@ -1817,7 +1900,7 @@ export const App: React.FC = () => {
               {...sidebarProps}
               onOpenOffice={openOffice}
               onSelectThread={(id) => {
-                setActiveThreadId(id);
+                selectRoom(id);
                 setIsMobileSidebarOpen(false);
               }}
               onNewOffice={closeDrawerThen(() => openOfficeSetup({ mode: 'new' }))}
@@ -2040,6 +2123,7 @@ export const App: React.FC = () => {
         isOpen={isAuthModalOpen}
         intent={authIntent}
         draft={guestDraft}
+        keeps={isTrial}
         onClose={() => {
           setIsAuthModalOpen(false);
           setAuthIntent('start');

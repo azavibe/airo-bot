@@ -131,6 +131,11 @@ pub async fn create_session(
     Ok(secret::encode_keyed_secret("", id, &raw_secret))
 }
 
+/// The person a session cookie's value belongs to, if it is valid.
+pub async fn user_of_session(pool: &PgPool, raw: &str) -> Option<User> {
+    resolve_session(pool, raw).await.ok().flatten()
+}
+
 async fn resolve_session(pool: &PgPool, raw: &str) -> Result<Option<User>, AppError> {
     let Some((session_id, raw_secret)) = secret::decode_keyed_secret("", raw) else {
         return Ok(None);

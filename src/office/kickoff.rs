@@ -161,11 +161,26 @@ pub async fn start(state: &AppState, user_id: Uuid, office_chat: Uuid, profile: 
         .await;
         return;
     }
-    intro.push_str(" The team is starting on its first tasks now, and each bot posts what it finds here. Tap a button to give a bot its next task.");
-    if profile.website.is_some() {
-        intro.push_str(" First I'll read your website so everyone works from the same picture.");
+    // A guest office has no AI credits: the plans are posted, and the work
+    // waits for the account (the plans' buttons start it then).
+    let guest: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND guest_until IS NOT NULL)",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await
+    .unwrap_or(false);
+    if guest {
+        intro.push_str(" Each bot has posted its plan below. The team starts working as soon as you create your account, and everything here comes with you.");
     } else {
-        intro.push_str(" First, a few quick questions so everyone works from the same picture.");
+        intro.push_str(" The team is starting on its first tasks now, and each bot posts what it finds here. Tap a button to give a bot its next task.");
+        if profile.website.is_some() {
+            intro
+                .push_str(" First I'll read your website so everyone works from the same picture.");
+        } else {
+            intro
+                .push_str(" First, a few quick questions so everyone works from the same picture.");
+        }
     }
     insert_bot_note(
         pool,
@@ -193,6 +208,9 @@ pub async fn start(state: &AppState, user_id: Uuid, office_chat: Uuid, profile: 
         .await;
     }
 
+    if guest {
+        return;
+    }
     // The work: the website summary first (so it is in everyone's
     // conversation), then each bot's first task, one at a time.
     let state = state.clone();

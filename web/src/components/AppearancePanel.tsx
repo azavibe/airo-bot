@@ -124,7 +124,9 @@ export const AppearancePanel: React.FC<AppearancePanelProps> = ({ saved, canSave
   };
   const modeChoice: ThemeMode | 'system' = draft.followSystem ? 'system' : draft.mode;
 
-  const save = async () => {
+  // Changes save themselves, a moment after the last one: no Save button
+  // to scroll to and forget. Reset to default stays one tap away.
+  const save = async (draft: Theme) => {
     setSaving(true);
     setStatus(null);
     try {
@@ -144,7 +146,7 @@ export const AppearancePanel: React.FC<AppearancePanelProps> = ({ saved, canSave
       onSaved(draft);
       setStatus({
         kind: 'ok',
-        text: canSaveToAccount ? t('Saved to your account.') : t('Saved on this device. Sign in to keep it everywhere.'),
+        text: canSaveToAccount ? t('Saved to your account.') : t('Saved on this device.'),
       });
     } catch (err) {
       setStatus({ kind: 'error', text: err instanceof Error ? err.message : t('Not saved.') });
@@ -152,6 +154,13 @@ export const AppearancePanel: React.FC<AppearancePanelProps> = ({ saved, canSave
       setSaving(false);
     }
   };
+
+  useEffect(() => {
+    if (!dirty) return;
+    const timer = window.setTimeout(() => void save(draft), 500);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, dirty]);
 
   const textContrast = contrast(draft.text, draft.surface);
   const accentFg = readableOn(draft.accent);
@@ -304,29 +313,15 @@ export const AppearancePanel: React.FC<AppearancePanelProps> = ({ saved, canSave
           }}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs text-neutral-400 hover:text-white hover:bg-white/10 transition-colors"
         >
-          <RotateCcw className="w-3.5 h-3.5" /> {t('Default')}
+          <RotateCcw className="w-3.5 h-3.5" /> {t('Reset to default')}
         </button>
-        <span className="flex-1 text-[11px] truncate">
-          {status && <span className={status.kind === 'ok' ? 'text-emerald-400' : 'text-red-300'}>{status.text}</span>}
+        <span className="flex-1 text-[11px] truncate" aria-live="polite">
+          {saving ? (
+            <span className="text-neutral-400">{t('Saving…')}</span>
+          ) : (
+            status && <span className={status.kind === 'ok' ? 'text-emerald-400' : 'text-red-300'}>{status.text}</span>
+          )}
         </span>
-        {dirty && (
-          <button
-            onClick={() => {
-              setStatus(null);
-              setDraft(saved);
-            }}
-            className="px-3 py-1.5 rounded-xl text-xs text-neutral-300 hover:text-white hover:bg-white/10 transition-colors"
-          >
-            {t('Discard')}
-          </button>
-        )}
-        <button
-          onClick={save}
-          disabled={!dirty || saving}
-          className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-accent text-accent-fg hover:bg-accent/90 transition-all disabled:opacity-40"
-        >
-          {saving ? t('Saving…') : t('Save')}
-        </button>
       </div>
     </div>
   );

@@ -90,6 +90,10 @@ async fn require_admin(pool: &sqlx::PgPool, caller: &Caller) -> Result<User, App
 /// account owns the platform and is promoted on first use. This is what
 /// makes /admin reachable on installs that predate migration 0036.
 pub(crate) async fn is_effective_admin(pool: &sqlx::PgPool, user: &User) -> Result<bool, AppError> {
+    // A guest is never an admin, even the platform's first account.
+    if user.is_guest() {
+        return Ok(false);
+    }
     if user.is_admin {
         return Ok(true);
     }
@@ -101,7 +105,9 @@ pub(crate) async fn is_effective_admin(pool: &sqlx::PgPool, user: &User) -> Resu
         return Ok(false);
     }
     let earliest: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM users WHERE deleted_at IS NULL ORDER BY created_at ASC LIMIT 1",
+        "SELECT id FROM users
+         WHERE deleted_at IS NULL AND guest_until IS NULL AND claimed_by IS NULL
+         ORDER BY created_at ASC LIMIT 1",
     )
     .fetch_optional(pool)
     .await?
@@ -140,13 +146,14 @@ pub async fn admin_home(
         active_agents_24h,
     ) = sqlx::query_as::<_, (i64, i64, i64, i64, i64, i64, i64)>(
         "SELECT
-            (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL),
+            (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL AND guest_until IS NULL AND claimed_by IS NULL),
             (SELECT COUNT(*) FROM agents WHERE deleted_at IS NULL),
             (SELECT COUNT(*) FROM tasks WHERE deleted_at IS NULL),
             (SELECT COUNT(*) FROM approvals WHERE status = 'pending' AND deleted_at IS NULL),
             (SELECT COUNT(*) FROM workspaces WHERE deleted_at IS NULL),
             (SELECT COUNT(*) FROM users
-              WHERE deleted_at IS NULL AND created_at > now() - interval '7 days'),
+              WHERE deleted_at IS NULL AND guest_until IS NULL AND claimed_by IS NULL
+                AND created_at > now() - interval '7 days'),
             (SELECT COUNT(*) FROM agents
               WHERE deleted_at IS NULL AND revoked_at IS NULL
                 AND last_seen_at > now() - interval '24 hours')",
@@ -159,7 +166,8 @@ pub async fn admin_home(
                 (SELECT COUNT(*) FROM agents a
                   WHERE a.user_id = u.id AND a.deleted_at IS NULL AND a.revoked_at IS NULL)
              FROM users u
-             WHERE u.deleted_at IS NULL ORDER BY u.created_at ASC LIMIT $1",
+             WHERE u.deleted_at IS NULL AND u.guest_until IS NULL AND u.claimed_by IS NULL
+             ORDER BY u.created_at ASC LIMIT $1",
     )
     .bind(ADMIN_LIST_LIMIT)
     .fetch_all(&state.pool)

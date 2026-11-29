@@ -16,9 +16,11 @@ interface AuthModalProps {
   intent?: 'start' | 'signin';
   /** A message the guest wrote; it waits in the message box after sign-in. */
   draft?: string;
+  /** A guest account signing up: what they made comes with them. */
+  keeps?: boolean;
 }
 
-export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess, intent = 'start', draft }) => {
+export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess, intent = 'start', draft, keeps }) => {
   const t = useT();
   const [email, setEmail] = useState('');
   const [magicLinkSent, setMagicLinkSent] = useState(false);
@@ -110,12 +112,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
               <Sparkles className="w-3.5 h-3.5" /> Airobot
             </div>
             <h2 className="text-xl font-bold text-white tracking-tight">
-              {intent === 'signin' ? t('Sign in') : t('Get started')}
+              {intent === 'signin' ? t('Sign in') : keeps ? t('Create your account') : t('Get started')}
             </h2>
             <p className="text-xs text-neutral-400 mt-1">
               {intent === 'signin'
                 ? t('No password needed. We email you a sign-in link; new addresses get an account automatically.')
                 : t('Enter your email and we’ll send you a link. Opening it creates your account; there’s no password.')}
+              {keeps && ` ${t('Your guest office and everything in it come with you.')}`}
             </p>
           </div>
           <button onClick={close} aria-label={t('Close')} className="text-neutral-400 hover:text-white p-1">

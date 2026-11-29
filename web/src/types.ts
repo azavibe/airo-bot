@@ -325,4 +325,8 @@ export interface UserProfile {
   ui_language?: string | null;
   /** Airobot running inside the desktop app, on this computer only. */
   local_mode?: boolean;
+  /** A guest account: trying Airobot before signing up (no AI credits). */
+  guest?: boolean;
+  /** When an unclaimed guest account is removed. */
+  guest_until?: string | null;
 }
