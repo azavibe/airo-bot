@@ -30,6 +30,12 @@ app and the desktop app share one version number. A release is tagged
 - Airo has a face. It greets you in the middle of the page, looks at the
   message bar while you type, thinks while it answers, talks while it reads
   aloud and smiles when your office is ready.
+- Playbook templates. The Workflows page has ready-made playbooks that
+  anyone can read, signed in or not: follow up a new lead, turn a quote
+  into an invoice, chase an unpaid invoice, answer a customer question,
+  book an appointment, plan a week of social posts, ask for a review.
+  "Use this playbook" copies one into your playbooks to change as you like,
+  with no email needed; running it needs your account.
 
 ### Changed
 - Airo is on from the start, answering from the starter facts until the
@@ -43,6 +49,12 @@ app and the desktop app share one version number. A release is tagged
   Airo is always one tap away.
 - The dashboard's footer tells visitors and guests that bots work with an
   account, instead of showing an empty credit balance.
+- Guests can write and edit playbooks; running, publishing and commenting
+  wait until they create their account.
+
+### Fixed
+- Playbooks written on the Workflows page can be run: their numbered lines
+  become the steps. Before, Run said the playbook had no steps.
 
 ## 0.8.2 — 2026-11-29
 
