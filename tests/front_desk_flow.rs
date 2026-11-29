@@ -810,18 +810,51 @@ async fn the_guided_flow_needs_no_ai_and_sets_up_an_office(pool: PgPool) {
     let volume = tap(&state, &ana, "business.salon").await;
     assert!(chip_ids(&volume).contains(&"volume.small".to_string()));
     let offer = tap(&state, &ana, "volume.small").await;
-    assert!(offer["reply"].as_str().unwrap_or("").starts_with("For a salon, spa or clinic, I'd start you with a Sales Lead, working in a lead pipeline"), "{offer}");
+    assert!(offer["reply"].as_str().unwrap_or("").starts_with("For a salon, spa or clinic, I’d start you with a Sales Lead, working in a lead pipeline"), "{offer}");
     // Setting it up is the page's job: what to set up comes with the answer.
     let setup = tap(&state, &ana, "offer.setup").await;
     assert_eq!(setup["step"], "setting_up");
     assert_eq!(setup["action"]["kind"], "setup");
     assert_eq!(setup["action"]["teams"], json!(["sales"]));
     assert_eq!(setup["action"]["business_type"], "salon, spa or clinic");
+    assert_eq!(setup["action"]["company_name"], "My salon");
     // ...and tells Airo when it's done, which isn't shown as a message.
     let done = tap(&state, &ana, "system.done").await;
     assert_eq!(done["step"], "done");
     assert!(chip_ids(&done).contains(&"done.account".to_string()));
     assert_eq!(calls.load(Ordering::SeqCst), 0);
+    // A reload shows the same quick replies; the page's own step isn't a message.
+    let res = send_with_state(
+        state.clone(),
+        visitor_request(
+            "GET",
+            "/api/front-desk/messages",
+            json!({}),
+            Some(&ana),
+            "203.0.113.5",
+        ),
+    )
+    .await;
+    assert_eq!(res.body["step"], "done");
+    assert_eq!(chip_ids(&res.body), chip_ids(&done));
+    let shown: Vec<&str> = res.body["messages"]
+        .as_array()
+        .map(|m| {
+            m.iter()
+                .filter(|m| m["from"] == "visitor")
+                .filter_map(|m| m["text"].as_str())
+                .collect()
+        })
+        .unwrap_or_default();
+    assert_eq!(
+        shown,
+        [
+            "Following up on leads",
+            "Salon, spa or clinic",
+            "Under 20",
+            "Set it up"
+        ]
+    );
     // A choice that isn't offered is refused.
     let bad = send_with_state(
         state.clone(),
@@ -841,7 +874,7 @@ async fn the_guided_flow_needs_no_ai_and_sets_up_an_office(pool: PgPool) {
     tap(&state, &ben, "start.customers").await;
     let other = tap(&state, &ben, "business.other").await;
     assert_eq!(other["step"], "business_other");
-    let typed = say(&state, &ben, "198.51.100.7", "Dog grooming").await;
+    let typed = say(&state, &ben, "198.51.100.7", "dog grooming").await;
     assert_eq!(typed["step"], "volume");
     tap(&state, &ben, "volume.medium").await;
     // Asking for a person: the email is checked, then they become a lead.
@@ -862,12 +895,12 @@ async fn the_guided_flow_needs_no_ai_and_sets_up_an_office(pool: PgPool) {
     assert_eq!(contact.1, "website");
     let profile: Value = sqlx::query_scalar(
         "SELECT v.profile FROM visitors v JOIN visitor_messages m ON m.visitor_id = v.id
-         WHERE m.body = 'Dog grooming'",
+         WHERE m.body = 'dog grooming'",
     )
     .fetch_one(&pool)
     .await
     .expect("profile");
-    assert_eq!(profile["business"], "Dog grooming");
+    assert_eq!(profile["business"], "dog grooming");
     assert_eq!(profile["team"], "support");
     assert_eq!(profile["email"], "ben@groomers.example");
 
@@ -923,4 +956,31 @@ async fn without_an_office_airo_uses_the_built_in_facts(pool: PgPool) {
     assert_eq!(guided["ai"], false);
     assert_eq!(guided["step"], "noted_need");
     assert!(chip_ids(&guided).contains(&"start.customers".to_string()));
+    // Once the flow knows everything, a question it can't answer goes to a person.
+    tap(&plain, &ben, "start.customers").await;
+    say(&plain, &ben, "198.51.100.7", "Bakery").await;
+    tap(&plain, &ben, "volume.small").await;
+    let unknown = say(
+        &plain,
+        &ben,
+        "198.51.100.7",
+        "Do you integrate with my till?",
+    )
+    .await;
+    assert_eq!(unknown["step"], "unanswered");
+    assert!(chip_ids(&unknown).contains(&"unanswered.person".to_string()));
+    // What they typed names the office, with a capital.
+    let setup = tap(&plain, &ben, "offer.setup").await;
+    assert_eq!(setup["action"]["company_name"], "Bakery");
+    tap(&plain, &ben, "system.done").await;
+    // After the office is set up, leaving an email offers nothing more to set up.
+    let again = say(&plain, &ben, "198.51.100.7", "Can a person call me?").await;
+    assert_eq!(again["step"], "unanswered");
+    tap(&plain, &ben, "unanswered.person").await;
+    let thanks = say(&plain, &ben, "198.51.100.7", "ben@bakery.example").await;
+    assert_eq!(thanks["step"], "person_done_office");
+    assert_eq!(
+        chip_ids(&thanks),
+        ["person_done_office.account", "person_done_office.apps"]
+    );
 }

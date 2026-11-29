@@ -417,7 +417,6 @@ const words: Dictionary = {
   "Example": "Exemple",
   "Your offices and their rooms show up here. Each office is one business, with its own bots and apps.": "Vos bureaux et leurs salons apparaissent ici. Chaque bureau est une entreprise, avec ses propres bots et apps.",
   "AI": "IA",
-  "Hi, I’m {name}, an AI. Tell me what your business does and I’ll show you how Airobot could take work off your plate.": "Bonjour, je suis {name}, une IA. Dites-moi ce que fait votre entreprise et je vous montre comment Airobot peut vous décharger.",
   "Airobot team": "Équipe Airobot",
   "Helpful": "Utile",
   "Not helpful": "Pas utile",
@@ -459,7 +458,12 @@ const words: Dictionary = {
   "Create your account to keep your office for good and let your bots start working. Everything you’ve made comes with you.": "Créez votre compte pour garder votre bureau pour de bon et laisser vos bots travailler. Tout ce que vous avez fait vous suit.",
   "With an account your office, its bots, apps and contacts are kept, and your bots can work for you. There’s no password: we email you a link.": "Avec un compte, votre bureau, ses bots, apps et contacts sont gardés, et vos bots peuvent travailler pour vous. Pas de mot de passe : nous vous envoyons un lien.",
   "Start your office": "Créer votre bureau",
-  "Sign up, sign in & settings": "Inscription, connexion et réglages"
+  "Sign up, sign in & settings": "Inscription, connexion et réglages",
+  "Your email address…": "Votre adresse e-mail…",
+  "What your business does…": "Ce que fait votre entreprise…",
+  "Ask {name} anything…": "Demandez ce que vous voulez à {name}…",
+  "Tap a reply, or write your own…": "Touchez une réponse ou écrivez la vôtre…",
+  "Quick replies": "Réponses rapides"
 };
 
 export default words;

@@ -286,7 +286,9 @@ fn next_step(profile: &Value) -> &'static str {
             .and_then(Value::as_str)
             .is_some_and(|v| !v.is_empty())
     };
-    if !has("team") {
+    if has("office") {
+        "done"
+    } else if !has("team") {
         "start"
     } else if !has("business") {
         "business"
@@ -304,11 +306,24 @@ fn setup_of(profile: &Value) -> Value {
         "" => "sales",
         t => t,
     };
+    // The office's name: the one the business choice carries, or what
+    // they typed, with a capital.
+    let name = match (get("office_name"), get("business")) {
+        ("", "") => "My business".to_string(),
+        ("", typed) => {
+            let mut c = typed.chars();
+            c.next()
+                .map(|first| first.to_uppercase().chain(c).take(60).collect())
+                .unwrap_or_default()
+        }
+        (named, _) => named.to_string(),
+    };
     json!({
         "kind": "setup",
         "business_type": match get("business") { "" => "Small business", b => b },
         "teams": [team],
         "goals": get("need"),
+        "company_name": name,
     })
 }
 
@@ -543,10 +558,13 @@ pub async fn visit(
 /// GET /api/front-desk/messages -- this visitor's own conversation.
 pub async fn messages(State(state): State<AppState>, jar: CookieJar) -> Result<Response, AppError> {
     let Some(visitor) = visitor_of(&state.pool, &jar).await else {
-        return Ok(Json(json!({ "messages": [] })).into_response());
+        return Ok(
+            Json(json!({ "messages": [], "step": "start", "chips": chips_of("start") }))
+                .into_response(),
+        );
     };
     let rows: Vec<MessageRow> = sqlx::query_as(
-        "SELECT id, sent_by, body, rating, created_at FROM visitor_messages
+        "SELECT id, sent_by, body, rating, ai, created_at FROM visitor_messages
              WHERE visitor_id = $1 AND deleted_at IS NULL
              ORDER BY created_at ASC LIMIT 200",
     )
@@ -554,7 +572,13 @@ pub async fn messages(State(state): State<AppState>, jar: CookieJar) -> Result<R
     .fetch_all(&state.pool)
     .await?;
     let list: Vec<Value> = rows.into_iter().map(MessageRow::json).collect();
-    Ok(Json(json!({ "messages": list })).into_response())
+    // Where the conversation is, so a reload shows the same quick replies.
+    let at: Option<String> = sqlx::query_scalar("SELECT flow_at FROM visitors WHERE id = $1")
+        .bind(visitor)
+        .fetch_one(&state.pool)
+        .await?;
+    let at = at.unwrap_or_else(|| "start".to_string());
+    Ok(Json(json!({ "messages": list, "step": at, "chips": chips_of(&at) })).into_response())
 }
 
 #[derive(Debug, Deserialize)]
@@ -741,6 +765,9 @@ pub async fn send(
         Some((step, id)) if system => match id.as_str() {
             "done" => {
                 event(pool, visitor, "office_ready", json!({}), true).await;
+                if let Some(obj) = profile.as_object_mut() {
+                    obj.insert("office".into(), Value::String("ready".into()));
+                }
                 Answer::step("done", &profile)
             }
             "setup_failed" => Answer::step("setup_failed", &profile),
@@ -786,7 +813,12 @@ pub async fn send(
                     Some(email) => {
                         profile["email"] = Value::String(email.clone());
                         lead(&state, &desk, visitor, &profile, &email).await;
-                        let mut a = Answer::step("person_done", &profile);
+                        let done = if profile.get("office").is_some() {
+                            "person_done_office"
+                        } else {
+                            "person_done"
+                        };
+                        let mut a = Answer::step(done, &profile);
                         a.transfer = true;
                         a
                     }
@@ -953,7 +985,9 @@ async fn free_text(
     let next = match next_step(profile) {
         "start" => "noted_need",
         "business" => "noted",
-        other => other,
+        "volume" => "volume",
+        // Everything the flow asks is known: a question it can't answer.
+        _ => "unanswered",
     };
     let mut a = Answer::step(next, profile);
     a.profile = Some(Value::Object(keep));
@@ -1718,6 +1752,7 @@ struct MessageRow {
     sent_by: String,
     body: String,
     rating: Option<i16>,
+    ai: bool,
     created_at: chrono::DateTime<chrono::Utc>,
 }
 
@@ -1728,6 +1763,7 @@ impl MessageRow {
             "from": self.sent_by,
             "text": self.body,
             "rating": self.rating,
+            "ai": self.ai,
             "created_at": self.created_at,
         })
     }
@@ -2140,7 +2176,7 @@ pub async fn admin_conversation(
         return Err(AppError::NotFound);
     };
     let messages: Vec<MessageRow> = sqlx::query_as(
-        "SELECT id, sent_by, body, rating, created_at FROM visitor_messages
+        "SELECT id, sent_by, body, rating, ai, created_at FROM visitor_messages
              WHERE visitor_id = $1 AND deleted_at IS NULL ORDER BY created_at ASC LIMIT 500",
     )
     .bind(visitor)
@@ -2169,6 +2205,58 @@ pub async fn admin_conversation(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_flow_only_points_at_steps_it_has() {
+        let f = flow();
+        for (id, n) in &f.nodes {
+            for to in n.next.iter().chain(n.chips_from.iter()) {
+                assert!(f.nodes.contains_key(to), "{id} points at {to}");
+            }
+            for c in &n.chips {
+                if let Some(to) = &c.next {
+                    assert!(f.nodes.contains_key(to), "{id}.{} points at {to}", c.id);
+                }
+                if let Some(a) = &c.action {
+                    assert!(
+                        ["setup", "signup", "apps"].contains(&a.as_str()),
+                        "{id}.{}",
+                        c.id
+                    );
+                }
+                assert!(!c.id.contains('.'), "{id}.{}", c.id);
+            }
+            // A step with nothing to tap expects something typed (or is the page's).
+            assert!(
+                !n.chips.is_empty()
+                    || n.chips_from.is_some()
+                    || n.expects.is_some()
+                    || id == "setting_up",
+                "{id} is a dead end"
+            );
+            let filled = say(
+                id,
+                &json!({ "need": "x", "business": "x", "team": "sales" }),
+            );
+            assert!(!filled.contains('{'), "{id}: {filled}");
+        }
+        for team in ["support", "sales", "finance", "bookings", "marketing"] {
+            assert!(f.teams.contains_key(team), "{team}");
+        }
+        for step in [
+            "start",
+            "business",
+            "volume",
+            "offer",
+            "done",
+            "setup_failed",
+            "unanswered",
+            "person_done",
+            "person_done_office",
+        ] {
+            assert!(f.nodes.contains_key(step), "{step}");
+        }
+    }
 
     #[test]
     fn control_lines_are_taken_out() {

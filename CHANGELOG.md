@@ -20,8 +20,20 @@ app and the desktop app share one version number. A release is tagged
   kept, with the way to keep it.
 - `airobot sign-in-link you@example.com` on the server prints a one-time
   sign-in link, for the first sign-in before mail is set up.
+- Airo leads the conversation. It asks what to take off your plate, what
+  kind of business it is and how busy, each with replies you tap, then
+  offers to set up your office right there in the chat: the bot and app for
+  that job, ready to look around, no email needed. Taps and the answers it
+  asks for are handled without AI; only questions it can't place go to AI.
+  Without AI, it offers to pass the question to a person. An email left for
+  a person becomes a contact in the front desk office.
+- Airo has a face. It greets you in the middle of the page, looks at the
+  message bar while you type, thinks while it answers, talks while it reads
+  aloud and smiles when your office is ready.
 
 ### Changed
+- Airo is on from the start, answering from the starter facts until the
+  admin chooses an office for it.
 - Appearance saves itself as you change it; no Save button. Reset to
   default is still there.
 - Settings shows the same tabs to everyone: Account (the way to sign up or

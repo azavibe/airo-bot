@@ -356,3 +356,55 @@ async fn unclaimed_guests_are_removed_and_the_server_can_print_a_link(pool: PgPo
             .is_err()
     );
 }
+
+#[sqlx::test]
+async fn a_guest_office_is_set_up_from_the_chat(pool: PgPool) {
+    // What the front desk hands the page after "Set it up".
+    let guest = start_guest(&pool, "203.0.113.5").await;
+    let (status, list) = api(&pool, "GET", "/api/offices", json!({}), &guest).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let office = list["offices"]
+        .as_array()
+        .and_then(|o| o.iter().find(|o| o["primary"] == true))
+        .and_then(|o| o["id"].as_str())
+        .expect("a first office")
+        .to_string();
+    let (status, body) = api(
+        &pool,
+        "POST",
+        "/api/office/onboard",
+        json!({
+            "business_type": "salon, spa or clinic",
+            "replaced_saas": [],
+            "teams": ["sales"],
+            "goals": "following up on leads",
+            "workspace_id": office,
+            "idempotency_key": "chat-setup-1",
+        }),
+        &guest,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // The lead pipeline is there to look at, and the bots wait for the account.
+    let (_, apps) = api(
+        &pool,
+        "GET",
+        &format!("/api/office/apps?office={office}"),
+        json!({}),
+        &guest,
+    )
+    .await;
+    let slugs: Vec<&str> = apps
+        .as_array()
+        .map(|a| a.iter().filter_map(|a| a["slug"].as_str()).collect())
+        .unwrap_or_default();
+    assert_eq!(slugs, ["leads-pipeline"], "{apps}");
+    let office: Uuid = office.parse().expect("office id");
+    let spent: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM credit_ledger WHERE workspace_id = $1")
+            .bind(office)
+            .fetch_one(&pool)
+            .await
+            .expect("ledger");
+    assert_eq!(spent, 0);
+}

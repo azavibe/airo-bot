@@ -21,6 +21,7 @@ import { startUpdateChecks } from './state/updates';
 import { MobileNavContext } from './components/PageHeader';
 import { keepGuestDraft, takeGuestDraft } from './utils/guestDraft';
 import { takeHandoff, useFrontDesk } from './state/frontDesk';
+import type { DeskSetup } from './state/frontDesk';
 import { FrontDeskChat } from './components/FrontDeskChat';
 import { SignupQuestion, signupQuestionAsked } from './components/SignupQuestion';
 import { GuestBanner } from './components/GuestWelcome';
@@ -447,7 +448,7 @@ export const App: React.FC = () => {
   /** A guest account for a visitor, made the first time they create
    *  something, so nothing they make is lost; resolves with their first
    *  office. Already signed in (or a guest): nothing to do. */
-  const ensureAccount = async (): Promise<{ ok: boolean; office: Office | null }> => {
+  const ensureAccount = async (quiet = false): Promise<{ ok: boolean; office: Office | null }> => {
     if (!isGuest) return { ok: true, office: null };
     try {
       const res = await fetch('/api/guest', {
@@ -466,7 +467,7 @@ export const App: React.FC = () => {
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null);
       const office: Office | null = (list?.offices ?? []).find((o: Office) => o.primary) ?? null;
-      showOk(tr('Your guest office is ready. Create your account any time to keep it.'));
+      if (!quiet) showOk(tr('Your guest office is ready. Create your account any time to keep it.'));
       return { ok: true, office };
     } catch {
       showError(tr('Could not reach the server. Check your connection and try again.'));
@@ -486,6 +487,33 @@ export const App: React.FC = () => {
       setIsOnboardOpen(true);
     }
   };
+  /** "Set it up" in Airo's chat: the guest office (made now if needed),
+   *  set up with what the visitor chose there. Airo says how it went. */
+  const setupFromChat = async (setup: DeskSetup): Promise<boolean> => {
+    const { ok, office: made } = await ensureAccount(true);
+    if (!ok) return false;
+    const office = made ?? offices.find((o) => o.primary) ?? offices[0];
+    if (!office) return false;
+    try {
+      await postJson('/api/office/onboard', {
+        business_type: setup.business_type,
+        replaced_saas: [],
+        teams: setup.teams,
+        goals: setup.goals,
+        company_name: setup.company_name,
+        workspace_id: office.id,
+        utc_offset_minutes: -new Date().getTimezoneOffset(),
+        idempotency_key: newKey(),
+      });
+      await fetchInitialData();
+      await loadApps();
+      return true;
+    } catch (err) {
+      console.warn('setting up from the chat failed', err);
+      return false;
+    }
+  };
+
   // "Set up office" buttons set up the office of the room you are in.
   const openOnboard = () => {
     const office = officeOfThread(activeThreadId) ?? offices.find((o) => o.primary);
@@ -1427,8 +1455,22 @@ export const App: React.FC = () => {
       </Suspense>
     ) : null;
 
+  // What Airo waits for, in the message bar. When it asks for something to
+  // type rather than tap (an email, what the business does), the bar is
+  // focused so the answer can start right away.
+  const deskAsks = showDesk && activeTab === 'chat' && !desk.waiting && desk.chips.length === 0 && desk.step !== 'setting_up';
+  const deskPlaceholder =
+    desk.step === 'person' || desk.step === 'bad_email'
+      ? tr('Your email address…')
+      : desk.step === 'business_other'
+      ? tr('What your business does…')
+      : desk.step === 'ask'
+      ? tr('Ask {name} anything…', { name: desk.name })
+      : tr('Tap a reply, or write your own…');
+
   const dockElement = (
     <BottomDock
+      focusSignal={deskAsks ? desk.messages.length : 0}
       onChangeTab={handleTabChange}
       onToggleSidebarMobile={() => setIsMobileSidebarOpen(!isMobileSidebarOpen)}
       pendingApprovalsCount={pendingApprovalsCount}
@@ -1442,6 +1484,8 @@ export const App: React.FC = () => {
       placeholder={
         isOnboardOpen
           ? tr('Answer the Architect…')
+          : showDesk && activeTab === 'chat'
+          ? deskPlaceholder
           : isGuest
           ? tr('What do you need help with?')
           : activeTab === 'chat' && activeOffice?.role === 'viewer'
@@ -1627,7 +1671,15 @@ export const App: React.FC = () => {
             <div className={`h-full min-h-0 col-span-12 overflow-hidden ${sidebarRail ? 'md:col-span-6' : 'md:col-span-5'}`}>
               <div className="glass-panel h-full min-h-0 overflow-hidden flex flex-col">
                 {showDesk ? (
-                  <FrontDeskChat desk={desk} onUseExample={setComposerText} onAuth={openAuth} bottomDock={dockElement} />
+                  <FrontDeskChat
+                    desk={desk}
+                    onAuth={openAuth}
+                    bottomDock={dockElement}
+                    typing={composerText.trim().length > 0}
+                    isTrial={isTrial}
+                    onSetup={setupFromChat}
+                    onOpenApps={() => handleTabChange('apps')}
+                  />
                 ) : (
                 <ChatStream
                   thread={activeThread}

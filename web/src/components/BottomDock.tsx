@@ -78,6 +78,8 @@ interface BottomDockProps {
   onToggleSidebarMobile?: () => void;
   onSendMessage?: (text: string) => Promise<void>;
   composerText?: string;
+  /** Changing it to a new non-zero value focuses the message bar. */
+  focusSignal?: number;
   onComposerChange?: (text: string) => void;
   activeAgentPlan?: AgentTaskPlan | null;
   voiceSettings?: VoiceSettings;
@@ -111,6 +113,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   onToggleSidebarMobile,
   onSendMessage,
   composerText = '',
+  focusSignal = 0,
   onComposerChange,
   activeAgentPlan,
   voiceSettings,
@@ -208,6 +211,13 @@ export const BottomDock: React.FC<BottomDockProps> = ({
       setRecElapsed(0);
     }
   }
+
+  useEffect(() => {
+    if (!focusSignal) return;
+    setIsTyping(true);
+    const timer = setTimeout(() => inputRef.current?.focus(), 50);
+    return () => clearTimeout(timer);
+  }, [focusSignal]);
 
   // Synchronize when parent passes down composer text (e.g. from Design Mode click)
   useEffect(() => {

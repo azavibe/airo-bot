@@ -1,40 +1,79 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ThumbsUp, ThumbsDown, ArrowRight, X, Volume2, VolumeX } from 'lucide-react';
 import { msg, useLanguage, useT } from '../i18n';
-import { loadVoiceSettings, speak, stopSpeaking, voice, VOCA_MODEL } from '../utils/voice';
+import { loadVoiceSettings, speak, speaker, stopSpeaking, voice, VOCA_MODEL } from '../utils/voice';
 import { Markdown } from '../utils/markdown';
-import { BotAvatar } from './BotAvatar';
 import { MobileMenuButton } from './PageHeader';
-import { GUEST_EXAMPLES, OpenAuth } from './GuestWelcome';
-import type { FrontDesk } from '../state/frontDesk';
+import { AiroFace, AiroMood } from './AiroFace';
+import { OpenAuth } from './GuestWelcome';
+import type { DeskChip, DeskSetup, FrontDesk } from '../state/frontDesk';
 
-// The chat for someone who isn't signed in, when the front desk is open:
-// Airo answers here, in the same layout as a room (your messages right,
-// the bot's words under its name). Airo can suggest getting started, which
-// shows a card; each reply can get a thumbs up or down.
+// The chat for someone who isn't signed in (or is trying Airobot as a
+// guest), when the front desk is open. Airo leads: each answer comes with
+// quick replies that answer in one tap, and anything typed is answered
+// too. Before the first answer the middle of the page is Airo's face with
+// its greeting; after it, the face sits in the header and the chat reads
+// like a room (your messages right, Airo's under its name).
+//
+// TODO(air): the flow's words (src/front_desk_flow.json) are English only;
+// translating them means a copy per language on the server.
 
 export const FrontDeskChat: React.FC<{
   desk: FrontDesk;
-  onUseExample: (text: string) => void;
   onAuth: OpenAuth;
   bottomDock: React.ReactNode;
-}> = ({ desk, onUseExample, onAuth, bottomDock }) => {
+  /** Someone is typing in the message bar. */
+  typing: boolean;
+  /** A guest account already exists (its office is kept). */
+  isTrial: boolean;
+  /** Sets up the guest's office from what they chose; resolves false if it failed. */
+  onSetup: (setup: DeskSetup) => Promise<boolean>;
+  onOpenApps: () => void;
+}> = ({ desk, onAuth, bottomDock, typing, isTrial, onSetup, onOpenApps }) => {
   const t = useT();
   const end = useRef<HTMLDivElement>(null);
-  const started = desk.messages.length > 0;
-  const airoReplies = desk.messages.filter((m) => m.from === 'airo').length;
+  const [settingUp, setSettingUp] = useState(false);
+  const started = desk.messages.some((m) => m.from === 'visitor');
+  const airoReplies = desk.messages.filter((m) => m.from === 'airo' && m.id !== 'greeting').length;
   const survey = useSurvey(airoReplies, desk.messages.length);
   const reader = useReadAloud(desk);
+  const mood = useMood(desk, typing, settingUp);
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [desk.messages.length, desk.waiting, survey.open, survey.thanks]);
+  }, [desk.messages.length, desk.waiting, desk.chips.length, survey.open, survey.thanks]);
+
+  const busy = desk.waiting || settingUp;
+  const tap = async (chip: DeskChip) => {
+    if (busy) return;
+    if (chip.action === 'signup') {
+      desk.event('cta_clicked', { where: 'chip' });
+      onAuth('start');
+      return;
+    }
+    if (chip.action === 'apps') {
+      onOpenApps();
+      return;
+    }
+    const answer = await desk.choose(chip.id);
+    if (!answer.setup) return;
+    // Airo says it's setting up; the page does it, then tells Airo how it went.
+    setSettingUp(true);
+    const ok = await onSetup(answer.setup).catch(() => false);
+    setSettingUp(false);
+    await desk.choose(ok ? 'system.done' : 'system.setup_failed');
+  };
+
+  const last = desk.messages[desk.messages.length - 1];
+  const chips = !busy && last?.from === 'airo' && desk.chips.length > 0 && (
+    <QuickReplies chips={desk.chips} onTap={tap} centered={!started} />
+  );
 
   return (
     <div className="w-full h-full flex flex-col overflow-hidden">
       <div className="panel-header justify-between gap-2 sm:gap-3 px-4 sm:px-5 border-b border-white/[0.08]">
         <div className="flex items-center gap-2 min-w-0">
           <MobileMenuButton />
-          <BotAvatar name={desk.name} size={22} />
+          {started && <AiroFace mood={mood} size={34} />}
           <h2 className="text-[15px] font-semibold text-white tracking-tight truncate">{desk.name}</h2>
           <span className="text-[10px] uppercase tracking-wider text-neutral-500 border border-white/10 rounded-full px-2 py-0.5">
             {t('AI')}
@@ -47,124 +86,119 @@ export const FrontDeskChat: React.FC<{
             aria-pressed={reader.on}
             aria-label={reader.on ? t('Stop reading {name} aloud', { name: desk.name }) : t('Read {name} aloud', { name: desk.name })}
             title={reader.on ? t('Stop reading {name} aloud', { name: desk.name }) : t('Read {name} aloud', { name: desk.name })}
-            className={`h-7 w-7 flex items-center justify-center rounded-full border transition-colors ${
+            className={`h-7 w-7 flex items-center justify-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
               reader.on ? 'border-white/30 text-white' : 'border-white/10 text-neutral-400 hover:text-white hover:border-white/20'
             }`}
           >
             {reader.on ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
           </button>
-          <button
-            type="button"
-            onClick={() => onAuth('signin')}
-            className="h-7 px-2.5 rounded-full border border-white/10 text-[11.5px] text-neutral-300 hover:text-white hover:border-white/20 transition-colors"
-          >
-            {t('Sign in')}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              desk.event('cta_clicked', { where: 'header' });
-              onAuth('start');
-            }}
-            className="h-7 px-2.5 rounded-full bg-accent text-accent-fg text-[11.5px] font-semibold hover:bg-accent/90 transition-colors"
-          >
-            {t('Get started')}
-          </button>
+          {/* A guest account has the banner's button instead. */}
+          {!isTrial && (
+            <button
+              type="button"
+              onClick={() => onAuth('signin')}
+              className="h-7 px-2.5 rounded-full border border-white/10 text-[11.5px] text-neutral-300 hover:text-white hover:border-white/20 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+            >
+              {t('Sign in')}
+            </button>
+          )}
+          {!isTrial && (
+            <button
+              type="button"
+              onClick={() => {
+                desk.event('cta_clicked', { where: 'header' });
+                onAuth('start');
+              }}
+              className="h-7 px-2.5 rounded-full bg-accent text-accent-fg text-[11.5px] font-semibold hover:bg-accent/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+            >
+              {t('Get started')}
+            </button>
+          )}
         </div>
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto">
         <div className="max-w-3xl mx-auto px-5 py-5 min-h-full flex flex-col">
-          {/* Airo's greeting, always first. */}
-          <div className={started ? '' : 'my-auto'}>
-            <div className="flex items-center gap-2 text-[12px] mb-1">
-              <span className="font-semibold text-neutral-100">{desk.name}</span>
-            </div>
-            <p className="text-[14px] leading-relaxed text-neutral-200">{t('Hi, I’m {name}, an AI. Tell me what your business does and I’ll show you how Airobot could take work off your plate.', { name: desk.name })}</p>
-            {!started && (
-              <div className="mt-4 space-y-2">
-                <div className="text-[11px] text-neutral-500">{t('Try one, or write your own below:')}</div>
-                <div className="flex flex-col gap-2">
-                  {GUEST_EXAMPLES.map((example) => (
-                    <button
-                      key={example}
-                      type="button"
-                      onClick={() => onUseExample(t(example))}
-                      className="w-full text-left px-3.5 py-2.5 rounded-xl bg-white/[0.04] border border-white/10 text-[13px] text-neutral-200 hover:text-white hover:bg-white/[0.07] hover:border-white/20 transition-colors"
-                    >
-                      {t(example)}
-                    </button>
-                  ))}
-                </div>
+          {!started ? (
+            // Before the first answer: Airo's face, its greeting and the first choices.
+            <div className="my-auto flex flex-col items-center text-center gap-5 py-4">
+              <AiroFace mood={mood} size={136} />
+              <div className="space-y-2 max-w-md">
+                <div className="text-[12px] font-semibold text-neutral-100">{desk.name}</div>
+                {desk.messages.map((m) => (
+                  <Markdown key={m.id} text={m.text} className="text-[15px] leading-relaxed text-neutral-200 select-text" />
+                ))}
               </div>
-            )}
-          </div>
-
-          {desk.messages.map((m, i) => {
-            const prev = desk.messages[i - 1];
-            const gap = prev && prev.from === m.from ? 'mt-1.5' : 'mt-6';
-            if (m.from === 'visitor') {
-              return (
-                <div key={m.id} className={`flex flex-col items-end ${gap}`}>
-                  <div className="max-w-[80%] px-3.5 py-2 text-[14px] leading-relaxed select-text glass-bubble-user text-white whitespace-pre-wrap break-words">
-                    {m.text}
+              {desk.waiting ? <Thinking name={desk.name} /> : chips}
+            </div>
+          ) : (
+            desk.messages.map((m, i) => {
+              const prev = desk.messages[i - 1];
+              const gap = prev && prev.from === m.from ? 'mt-1.5' : 'mt-6';
+              if (m.from === 'visitor') {
+                return (
+                  <div key={m.id} className={`flex flex-col items-end ${i === 0 ? '' : gap}`}>
+                    <div className="max-w-[80%] px-3.5 py-2 text-[14px] leading-relaxed select-text glass-bubble-user text-white whitespace-pre-wrap break-words">
+                      {m.text}
+                    </div>
                   </div>
+                );
+              }
+              return (
+                <div key={m.id} className={`group ${i === 0 ? '' : gap}`}>
+                  {(!prev || prev.from === 'visitor') && (
+                    <div className="flex items-center gap-2 text-[12px] mb-1">
+                      <span className="font-semibold text-neutral-100">{m.from === 'person' ? t('Airobot team') : desk.name}</span>
+                    </div>
+                  )}
+                  <Markdown text={m.text} className="text-[14px] leading-relaxed text-neutral-200 select-text" />
+                  {m.from === 'airo' && m.ai && (
+                    <div className="flex items-center gap-1 mt-1 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                      <button
+                        type="button"
+                        onClick={() => desk.rate(m.id, 1)}
+                        aria-label={t('Helpful')}
+                        aria-pressed={m.rating === 1}
+                        className={`p-1 rounded-md hover:bg-white/10 ${m.rating === 1 ? 'text-white' : 'text-neutral-500'}`}
+                      >
+                        <ThumbsUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => desk.rate(m.id, -1)}
+                        aria-label={t('Not helpful')}
+                        aria-pressed={m.rating === -1}
+                        className={`p-1 rounded-md hover:bg-white/10 ${m.rating === -1 ? 'text-white' : 'text-neutral-500'}`}
+                      >
+                        <ThumbsDown className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                  {m.cta && (
+                    <div className="mt-3 glass-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-white/15">
+                      <div>
+                        <div className="text-[13px] font-semibold text-white">{t('Want this for your business?')}</div>
+                        <div className="text-[12px] text-neutral-400 mt-0.5">
+                          {t('Your office is set up from this chat, so you won’t be asked twice.')}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          desk.event('cta_clicked', { where: 'card' });
+                          onAuth('start');
+                        }}
+                        className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-accent text-accent-fg text-xs font-semibold hover:bg-accent/90 transition-all shadow-glow-white active:scale-95 flex-shrink-0"
+                      >
+                        {t('Get started')} <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                  {i === desk.messages.length - 1 && chips}
                 </div>
               );
-            }
-            return (
-              <div key={m.id} className={`group ${gap}`}>
-                {(!prev || prev.from === 'visitor') && (
-                  <div className="flex items-center gap-2 text-[12px] mb-1">
-                    <span className="font-semibold text-neutral-100">{m.from === 'person' ? t('Airobot team') : desk.name}</span>
-                  </div>
-                )}
-                <Markdown text={m.text} className="text-[14px] leading-relaxed text-neutral-200 select-text" />
-                {m.from === 'airo' && (
-                  <div className="flex items-center gap-1 mt-1 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-                    <button
-                      type="button"
-                      onClick={() => desk.rate(m.id, 1)}
-                      aria-label={t('Helpful')}
-                      aria-pressed={m.rating === 1}
-                      className={`p-1 rounded-md hover:bg-white/10 ${m.rating === 1 ? 'text-white' : 'text-neutral-500'}`}
-                    >
-                      <ThumbsUp className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => desk.rate(m.id, -1)}
-                      aria-label={t('Not helpful')}
-                      aria-pressed={m.rating === -1}
-                      className={`p-1 rounded-md hover:bg-white/10 ${m.rating === -1 ? 'text-white' : 'text-neutral-500'}`}
-                    >
-                      <ThumbsDown className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
-                {m.cta && (
-                  <div className="mt-3 glass-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-white/15">
-                    <div>
-                      <div className="text-[13px] font-semibold text-white">{t('Want this for your business?')}</div>
-                      <div className="text-[12px] text-neutral-400 mt-0.5">
-                        {t('Your office is set up from this chat, so you won’t be asked twice.')}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        desk.event('cta_clicked', { where: 'card' });
-                        onAuth('start');
-                      }}
-                      className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-accent text-accent-fg text-xs font-semibold hover:bg-accent/90 transition-all shadow-glow-white active:scale-95 flex-shrink-0"
-                    >
-                      {t('Get started')} <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
+            })
+          )}
 
           {survey.open && (
             <SurveyCard
@@ -177,14 +211,10 @@ export const FrontDeskChat: React.FC<{
             />
           )}
 
-          {desk.waiting && (
-            <div className="mt-6" aria-live="polite">
+          {started && busy && (
+            <div className="mt-6">
               <div className="text-[12px] font-semibold text-neutral-100 mb-1">{desk.name}</div>
-              <div className="flex gap-1 py-2" aria-label={t('{name} is writing…', { name: desk.name })}>
-                <span className="w-1.5 h-1.5 rounded-full bg-neutral-400 animate-pulse" />
-                <span className="w-1.5 h-1.5 rounded-full bg-neutral-400 animate-pulse [animation-delay:150ms]" />
-                <span className="w-1.5 h-1.5 rounded-full bg-neutral-400 animate-pulse [animation-delay:300ms]" />
-              </div>
+              <Thinking name={desk.name} />
             </div>
           )}
           <div ref={end} />
@@ -205,6 +235,82 @@ export const FrontDeskChat: React.FC<{
     </div>
   );
 };
+
+/** Airo's quick replies: one tap answers. The ones that set something up
+ *  or start an account stand out; the rest are plain. */
+const QuickReplies: React.FC<{ chips: DeskChip[]; onTap: (chip: DeskChip) => void; centered: boolean }> = ({
+  chips,
+  onTap,
+  centered,
+}) => {
+  const t = useT();
+  return (
+    <div
+      role="group"
+      aria-label={t('Quick replies')}
+      className={`mt-3 flex flex-wrap gap-2 ${centered ? 'justify-center max-w-lg' : ''}`}
+    >
+      {chips.map((chip, i) => {
+        const primary = chip.action === 'setup' || chip.action === 'signup';
+        return (
+          <button
+            key={chip.id}
+            type="button"
+            onClick={() => onTap(chip)}
+            style={{ animationDelay: `${i * 40}ms` }}
+            className={`chip-in px-3.5 py-2 rounded-full text-[13px] leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 active:scale-[0.97] ${
+              primary
+                ? 'bg-accent text-accent-fg font-semibold hover:bg-accent/90'
+                : 'bg-white/[0.04] border border-white/15 text-neutral-100 hover:bg-white/[0.08] hover:border-white/30'
+            }`}
+          >
+            {chip.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+};
+
+const Thinking: React.FC<{ name: string }> = ({ name }) => {
+  const t = useT();
+  return (
+    <div role="status" className="flex gap-1 py-2" aria-label={t('{name} is writing…', { name })}>
+      <span className="w-1.5 h-1.5 rounded-full bg-neutral-400 animate-pulse" />
+      <span className="w-1.5 h-1.5 rounded-full bg-neutral-400 animate-pulse [animation-delay:150ms]" />
+      <span className="w-1.5 h-1.5 rounded-full bg-neutral-400 animate-pulse [animation-delay:300ms]" />
+    </div>
+  );
+};
+
+/** What Airo's face shows: talking while it reads aloud, thinking while it
+ *  answers or sets up, a smile for a few seconds when something is done,
+ *  looking at the message bar while someone types. */
+function useMood(desk: FrontDesk, typing: boolean, settingUp: boolean): AiroMood {
+  const [speaking, setSpeaking] = useState(false);
+  const [happy, setHappy] = useState(false);
+  useEffect(
+    () =>
+      voice.subscribe(() => {
+        const s = speaker.state;
+        setSpeaking(!!s && s.phase === 'speaking' && s.who === desk.name);
+      }),
+    [desk.name]
+  );
+  const last = desk.messages[desk.messages.length - 1];
+  const done = !!last?.fresh && (desk.step === 'done' || desk.step === 'person_done');
+  useEffect(() => {
+    if (!done) return;
+    setHappy(true);
+    const timer = window.setTimeout(() => setHappy(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [done, last?.id]);
+  if (speaking) return 'speaking';
+  if (desk.waiting || settingUp) return 'thinking';
+  if (happy) return 'happy';
+  if (typing) return 'listening';
+  return 'idle';
+}
 
 // The one survey question: once per visitor (this browser), never a
 // pop-up. After Airo has replied at least twice and the visitor has been

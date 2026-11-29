@@ -23,7 +23,7 @@
   },
   "nodes": {
     "start": {
-      "say": "Hi, I'm Airo. I set up AI offices for small businesses: a team of bots that answers customers, follows up on leads and keeps the paperwork moving. What would you like yours to take off your plate first?",
+      "say": "Hi, I’m Airo. I set up AI offices for small businesses: a team of bots that answers customers, follows up on leads and keeps the paperwork moving. What would you like yours to take off your plate first?",
       "expects": "need",
       "chips": [
         {
@@ -82,7 +82,8 @@
           "id": "salon",
           "label": "Salon, spa or clinic",
           "set": {
-            "business": "salon, spa or clinic"
+            "business": "salon, spa or clinic",
+            "office_name": "My salon"
           },
           "next": "volume"
         },
@@ -90,7 +91,8 @@
           "id": "food",
           "label": "Shop, café or restaurant",
           "set": {
-            "business": "shop, café or restaurant"
+            "business": "shop, café or restaurant",
+            "office_name": "My shop"
           },
           "next": "volume"
         },
@@ -98,7 +100,8 @@
           "id": "trades",
           "label": "Trades or home services",
           "set": {
-            "business": "trades or home services business"
+            "business": "trades or home services business",
+            "office_name": "My business"
           },
           "next": "volume"
         },
@@ -106,7 +109,8 @@
           "id": "agency",
           "label": "Agency or freelancer",
           "set": {
-            "business": "agency or freelance business"
+            "business": "agency or freelance business",
+            "office_name": "My agency"
           },
           "next": "volume"
         },
@@ -114,7 +118,8 @@
           "id": "store",
           "label": "Online store",
           "set": {
-            "business": "online store"
+            "business": "online store",
+            "office_name": "My store"
           },
           "next": "volume"
         },
@@ -160,7 +165,7 @@
       ]
     },
     "offer": {
-      "say": "For a {business}, I'd start you with {bot}, working in {app}, plus the Architect, who hands each request to the right bot. They ask you before anything goes out. Shall I set it up now? It takes a few seconds and needs no email.",
+      "say": "For a {business}, I’d start you with {bot}, working in {app}, plus the Architect, who hands each request to the right bot. They ask you before anything goes out. Shall I set it up now? It takes a few seconds and needs no email.",
       "chips": [
         {
           "id": "setup",
@@ -220,7 +225,7 @@
       ]
     },
     "setup_failed": {
-      "say": "That didn't work just now. You can try again, or leave your email and someone from the team will help.",
+      "say": "That didn’t work just now. You can try again, or leave your email and someone from the team will help.",
       "chips": [
         {
           "id": "setup",
@@ -236,7 +241,7 @@
       ]
     },
     "person": {
-      "say": "Of course. What's the best email for someone from the team to reach you?",
+      "say": "Of course. What’s the best email for someone from the team to reach you?",
       "expects": "email",
       "next": "person_done"
     },
@@ -256,13 +261,28 @@
         }
       ]
     },
+    "person_done_office": {
+      "say": "Thanks! Someone from the team will write to you soon. Your office is ready whenever you want to look around.",
+      "chips": [
+        {
+          "id": "account",
+          "label": "Create my account",
+          "action": "signup"
+        },
+        {
+          "id": "apps",
+          "label": "Open my apps",
+          "action": "apps"
+        }
+      ]
+    },
     "bad_email": {
-      "say": "That doesn't look like an email address. Could you type it again?",
+      "say": "That doesn’t look like an email address. Could you type it again?",
       "expects": "email",
       "next": "person_done"
     },
     "end": {
-      "say": "Sure. I'm here if you have questions.",
+      "say": "Sure. I’m here if you have questions.",
       "chips": [
         {
           "id": "ask",
@@ -282,9 +302,24 @@
       "chips_from": "business"
     },
     "noted_need": {
-      "say": "Thanks, I've noted that. To point you the right way: what would you like your office to take off your plate first?",
+      "say": "Thanks, I’ve noted that. To point you the right way: what would you like your office to take off your plate first?",
       "expects": "need",
       "chips_from": "start"
+    },
+    "unanswered": {
+      "say": "I can’t answer that one myself right now. Someone from the team can write back to you by email.",
+      "chips": [
+        {
+          "id": "person",
+          "label": "Leave my email",
+          "next": "person"
+        },
+        {
+          "id": "no",
+          "label": "No thanks",
+          "next": "end"
+        }
+      ]
     }
   }
 }
