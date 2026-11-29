@@ -1384,6 +1384,8 @@ async fn paying_workspace(pool: &sqlx::PgPool, thread_id: Uuid) -> Result<Uuid, 
 /// Marker the limit notes carry, so a thread gets at most one per hour
 /// however many messages are sent while the wallet is empty.
 const LIMIT_NOTE_MARKER: &str = "AI credit limit";
+/// What a guest's bot says instead of answering, once an hour.
+const GUEST_NOTE_MARKER: &str = "as soon as you create your account";
 
 /// Tells the thread why the agent went quiet and what to do about it.
 async fn post_limit_note(
@@ -1394,6 +1396,42 @@ async fn post_limit_note(
     limit: Option<crate::office::budget_gate::LimitHit>,
 ) {
     use crate::office::budget_gate::LimitHit;
+    // A guest office has no AI credits: its bots start once the account is
+    // created, which keeps everything made here.
+    let guest_owner: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM threads t JOIN users u ON u.id = t.user_id
+                       WHERE t.id = $1 AND u.guest_until IS NOT NULL)",
+    )
+    .bind(thread_id)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap_or(false);
+    if guest_owner {
+        let told: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM notes
+                           WHERE thread_id = $1 AND author_agent_id = $2 AND deleted_at IS NULL
+                             AND body LIKE '%' || $3 || '%' AND created_at > now() - interval '1 hour')",
+        )
+        .bind(thread_id)
+        .bind(agent_id)
+        .bind(GUEST_NOTE_MARKER)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap_or(true);
+        if !told {
+            insert_reply_note(
+                &state.pool,
+                &state.note_sender,
+                thread_id,
+                agent_id,
+                &format!(
+                    "I start working {GUEST_NOTE_MARKER}. Everything you've set up here (this office, its apps, contacts and playbooks) comes with you."
+                ),
+            )
+            .await;
+        }
+        return;
+    }
     let recent: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM notes
          WHERE thread_id = $1 AND author_agent_id = $2 AND deleted_at IS NULL

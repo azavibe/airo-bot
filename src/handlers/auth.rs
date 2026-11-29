@@ -64,7 +64,11 @@ pub async fn request_login(
     Form(form): Form<LoginForm>,
 ) -> Result<Response, AppError> {
     let email = form.email.trim().to_lowercase();
-    if email.is_empty() || !email.contains('@') || email.len() > 254 {
+    if email.is_empty()
+        || !email.contains('@')
+        || email.len() > 254
+        || crate::guest::is_guest_address(&email)
+    {
         let msg = "enter a valid email address";
         if wants_html(&headers) {
             return Ok(render(LoginTemplate { error: Some(msg) })?.into_response());
@@ -109,15 +113,19 @@ pub async fn request_login(
     let token_hash = secret::hash_secret(&raw_secret).map_err(|_| AppError::Internal)?;
     let expires_at = Utc::now() + EMAIL_TOKEN_TTL;
 
+    // A guest asking to sign up: the link claims what they made, in
+    // whichever browser it is opened.
+    let guest = crate::guest::guest_of_request(&state.pool, &headers).await;
     sqlx::query(
-        "INSERT INTO email_tokens (id, email, token_hash, purpose, expires_at, idempotency_key)
-         VALUES ($1, $2, $3, 'login', $4, $5)",
+        "INSERT INTO email_tokens (id, email, token_hash, purpose, expires_at, idempotency_key, guest_user_id)
+         VALUES ($1, $2, $3, 'login', $4, $5, $6)",
     )
     .bind(id)
     .bind(&email)
     .bind(&token_hash)
     .bind(expires_at)
     .bind(key)
+    .bind(guest)
     .execute(&mut *tx)
     .await?;
 
@@ -192,6 +200,18 @@ pub async fn callback(
         return invalid_link_response(&headers);
     }
 
+    // The guest who asked for this link (or whose session this browser
+    // has): signing up claims what they made.
+    let guest: Option<Uuid> = match sqlx::query_scalar::<_, Option<Uuid>>(
+        "SELECT guest_user_id FROM email_tokens WHERE id = $1",
+    )
+    .bind(token_id)
+    .fetch_one(&state.pool)
+    .await?
+    {
+        Some(id) => Some(id),
+        None => crate::guest::guest_of_request(&state.pool, &headers).await,
+    };
     let mut tx = state.pool.begin().await?;
     let claimed = sqlx::query("UPDATE email_tokens SET consumed_at = now(), updated_at = now() WHERE id = $1 AND consumed_at IS NULL AND expires_at > now() AND purpose = 'login'")
         .bind(token_id)
@@ -201,6 +221,9 @@ pub async fn callback(
         return invalid_link_response(&headers);
     }
 
+    if let Some(guest) = guest {
+        crate::guest::claim(&mut tx, guest, &token.email).await?;
+    }
     let user = find_or_create_user_by_email(&mut tx, &token.email).await?;
 
     let user_agent = headers.get(USER_AGENT).and_then(|v| v.to_str().ok());
@@ -385,6 +408,9 @@ pub async fn current_user(
             "ui_theme": ui_theme,
             "ui_language": ui_language,
             "local_mode": state.config.local.is_some(),
+            // A guest account (trying Airobot before signing up).
+            "guest": user.is_guest(),
+            "guest_until": user.guest_until,
             }))
             .into_response())
         }
@@ -571,7 +597,11 @@ pub async fn dev_login(
         ));
     }
     let email = email.as_str();
+    let guest = crate::guest::guest_of_request(&state.pool, &headers).await;
     let mut tx = state.pool.begin().await?;
+    if let Some(guest) = guest {
+        crate::guest::claim(&mut tx, guest, email).await?;
+    }
     let mut user = find_or_create_user_by_email(&mut tx, email).await?;
     if user.handle.is_none() {
         let base_handle: String = email

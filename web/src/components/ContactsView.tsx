@@ -299,15 +299,21 @@ const ContactDetail: React.FC<{
   );
 };
 
-export const ContactsView: React.FC<{ office: Office | null; bottomDock?: React.ReactNode }> = ({
+export const ContactsView: React.FC<{
+  office: Office | null;
+  bottomDock?: React.ReactNode;
+  /** Opens with the new contact form (someone who just started a guest office to add one). */
+  startAdding?: boolean;
+}> = ({
   office,
   bottomDock,
+  startAdding,
 }) => {
   const [contacts, setContacts] = useState<Contact[] | null>(null);
   const [total, setTotal] = useState(0);
   const [q, setQ] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(!!startAdding);
   const [draft, setDraft] = useState({ name: '', email: '', phone: '', company: '' });
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

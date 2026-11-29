@@ -37,6 +37,30 @@ async fn main() {
         .await
         .expect("failed to connect to database");
 
+    // `airobot sign-in-link you@example.com`: a one-time sign-in link for
+    // the person running the server, when mail isn't set up yet. Printed
+    // here only; the link works once and expires in 3 hours.
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("sign-in-link") {
+        let Some(email) = args.get(2) else {
+            eprintln!("usage: airobot sign-in-link <email>");
+            std::process::exit(2);
+        };
+        db::run_migrations(&pool)
+            .await
+            .expect("failed to run migrations");
+        match airobot::guest::sign_in_link(&pool, &config.app_base_url, email).await {
+            Ok(link) => {
+                println!("Open this link to sign in (it works once, for 3 hours):\n{link}");
+                return;
+            }
+            Err(error) => {
+                eprintln!("No link: {error}");
+                std::process::exit(1);
+            }
+        }
+    }
+
     db::run_migrations(&pool)
         .await
         .expect("failed to run migrations");

@@ -7,6 +7,7 @@ pub mod db;
 pub mod email;
 pub mod error;
 pub mod front_desk;
+pub mod guest;
 pub mod handlers;
 pub mod idempotency;
 pub mod local;
@@ -662,6 +663,8 @@ pub fn app(state: AppState) -> Router {
             "/whatsapp/{office}/webhook",
             get(whatsapp::verify).post(whatsapp::webhook),
         )
+        // A guest account, the first time someone makes something.
+        .route("/api/guest", post(guest::start))
         // The front desk: Airo answers visitors who aren't signed in.
         .route("/api/front-desk", get(front_desk::status))
         .route("/api/front-desk/visit", post(front_desk::visit))
@@ -885,6 +888,11 @@ pub fn app(state: AppState) -> Router {
         // once, and serving them costs next to nothing.
         .merge(built_files(&state.config.web_dist))
         .layer(DefaultBodyLimit::max(ONE_MB))
+        // Guests can't reach outside the app or admin (guest.rs).
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            guest::guard,
+        ))
         .layer(axum::middleware::from_fn(request_context))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),

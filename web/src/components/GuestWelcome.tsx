@@ -18,16 +18,23 @@ export const GUEST_EXAMPLES = [
 /** Opens sign-in: 'start' for someone new, 'signin' for an existing account. */
 export type OpenAuth = (intent: 'start' | 'signin') => void;
 
-export const GuestActions: React.FC<{ onAuth: OpenAuth }> = ({ onAuth }) => {
+/** What a page's main button does for a visitor: start right here (a guest
+ *  office, no email) rather than sign up first. */
+export interface PrimaryAction {
+  label: string;
+  onClick: () => void;
+}
+
+export const GuestActions: React.FC<{ onAuth: OpenAuth; primary?: PrimaryAction }> = ({ onAuth, primary }) => {
   const t = useT();
   return (
     <div className="flex flex-wrap items-center justify-center gap-2">
       <button
         type="button"
-        onClick={() => onAuth('start')}
+        onClick={primary ? primary.onClick : () => onAuth('start')}
         className="px-4 py-2 rounded-full bg-accent text-accent-fg text-xs font-semibold hover:bg-accent/90 transition-all shadow-glow-white active:scale-95"
       >
-        {t('Get started')}
+        {primary ? primary.label : t('Get started')}
       </button>
       <button
         type="button"
@@ -56,8 +63,9 @@ export const GuestIntro: React.FC<{
   title: string;
   text: string;
   onAuth: OpenAuth;
+  primary?: PrimaryAction;
   children?: React.ReactNode;
-}> = ({ icon, title, text, onAuth, children }) => (
+}> = ({ icon, title, text, onAuth, primary, children }) => (
   <div className="max-w-md mx-auto w-full flex flex-col items-center text-center gap-4 py-6">
     <div className="w-12 h-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-neutral-200">
       {icon}
@@ -67,9 +75,43 @@ export const GuestIntro: React.FC<{
       <p className="text-xs text-neutral-400 leading-relaxed">{text}</p>
     </div>
     {children && <div className="w-full text-left">{children}</div>}
-    <GuestActions onAuth={onAuth} />
+    <GuestActions onAuth={onAuth} primary={primary} />
+    {primary && (
+      <p className="text-[11px] text-neutral-500">
+        <GuestNoEmail />
+      </p>
+    )}
   </div>
 );
+
+const GuestNoEmail: React.FC = () => {
+  const t = useT();
+  return <>{t('No email needed to try. Create your account later to keep it.')}</>;
+};
+
+/** A slim line for a guest account: how long it is kept, and the way to
+ *  keep it for good. */
+export const GuestBanner: React.FC<{ until?: string | null; onCreate: () => void }> = ({ until, onCreate }) => {
+  const t = useT();
+  const date = until ? new Date(until).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }) : null;
+  return (
+    <div className="mb-2 px-3.5 py-2 rounded-xl glass-panel flex items-center justify-between gap-3 text-xs flex-shrink-0">
+      <span className="text-neutral-300 min-w-0">
+        {date
+          ? t('You’re trying Airobot as a guest. Your office is kept on this browser until {date}.', { date })
+          : t('You’re trying Airobot as a guest.')}{' '}
+        <span className="hidden sm:inline text-neutral-400">{t('Your bots start working once you create your account.')}</span>
+      </span>
+      <button
+        type="button"
+        onClick={onCreate}
+        className="px-3 py-1.5 rounded-full bg-accent text-accent-fg text-[11px] font-semibold hover:bg-accent/90 transition-colors flex-shrink-0"
+      >
+        {t('Create your account')}
+      </button>
+    </div>
+  );
+};
 
 /** A whole page for a guest, with the same header and message bar as the real one. */
 export const GuestPage: React.FC<{

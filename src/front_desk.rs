@@ -313,6 +313,16 @@ pub async fn link_visitor(pool: &PgPool, headers: &HeaderMap, user_id: Uuid) {
 
 // ------------------------------------------------------------ public API
 
+/// A person with a real account, or a bot: not someone Airo sells to. A
+/// guest (trying Airobot before signing up) still is.
+fn signed_up(caller: &Option<Caller>) -> bool {
+    match caller {
+        Some(Caller::User(user)) => !user.is_guest(),
+        Some(Caller::Agent(_)) => true,
+        None => false,
+    }
+}
+
 /// GET /api/front-desk -- whether Airo answers visitors right now.
 pub async fn status(State(state): State<AppState>) -> Result<Response, AppError> {
     let open = open_desk(&state).await.is_some();
@@ -351,8 +361,8 @@ pub async fn visit(
     Json(body): Json<VisitRequest>,
 ) -> Result<Response, AppError> {
     crate::idempotency::key(&headers, body.idempotency_key.as_deref())?;
-    // Signed-in people aren't visitors.
-    if caller.is_some() {
+    // Signed-up people aren't visitors (guests still are).
+    if signed_up(&caller) {
         return Ok(Json(json!({ "visitor": false })).into_response());
     }
     let (visitor, jar, _) = visitor_or_new(&state, jar, &headers, &body).await?;
@@ -396,7 +406,7 @@ pub async fn send(
 ) -> Result<Response, AppError> {
     let key =
         crate::idempotency::key(&headers, body.idempotency_key.as_deref())?.map(str::to_string);
-    if caller.is_some() {
+    if signed_up(&caller) {
         return Err(AppError::BadRequest(
             "you're signed in; write in your office instead".into(),
         ));

@@ -57,6 +57,10 @@ impl Mailer {
         subject: &str,
         text: &str,
     ) -> Result<(), String> {
+        // Guests' placeholder addresses never get mail.
+        if crate::guest::is_guest_address(to_email) {
+            return Ok(());
+        }
         let Some(transport) = &self.transport else {
             tracing::info!(
                 email = to_email,
@@ -86,6 +90,9 @@ impl Mailer {
     }
 
     pub async fn send_magic_link(&self, to_email: &str, link: &str) -> Result<(), String> {
+        if crate::guest::is_guest_address(to_email) {
+            return Err("that address can't get mail".into());
+        }
         let Some(transport) = &self.transport else {
             tracing::info!(email = to_email, %link, "SMTP not configured; logging magic link instead of sending");
             return Ok(());

@@ -148,11 +148,66 @@ interface SettingsViewProps {
   threads: Thread[];
   initialOfficeId?: string;
   isGuest: boolean;
+  /** A guest account: trying Airobot, with an office kept until it's claimed. */
+  isTrial?: boolean;
   onRequireAuth: () => void;
+  /** Sign-up ('start') or sign-in ('signin'). */
+  onAuth?: (intent: 'start' | 'signin') => void;
   onNotice: (kind: 'ok' | 'error', text: string) => void;
   onOpenDevices: () => void;
   bottomDock?: React.ReactNode;
 }
+
+/** The Account tab for someone without an account yet: what an account
+ *  keeps, and the way in. */
+const GuestAccount: React.FC<{ trial: boolean; until?: string | null; onAuth: (intent: 'start' | 'signin') => void }> = ({
+  trial,
+  until,
+  onAuth,
+}) => {
+  const t = useT();
+  const date = until ? new Date(until).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }) : null;
+  return (
+    <div className="max-w-xl space-y-4">
+      <div className="glass-card p-5 border-white/10 space-y-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-full bg-white/10 border border-white/15 flex items-center justify-center text-sm font-bold text-white flex-shrink-0">
+            G
+          </div>
+          <div className="min-w-0">
+            <div className="text-sm font-semibold text-white">{t('Guest')}</div>
+            <div className="text-xs text-neutral-400">
+              {trial && date
+                ? t('Your guest office is kept on this browser until {date}.', { date })
+                : t('You’re not signed in.')}
+            </div>
+          </div>
+        </div>
+        <p className="text-xs text-neutral-300 leading-relaxed">
+          {trial
+            ? t('Create your account to keep your office for good and let your bots start working. Everything you’ve made comes with you.')
+            : t('With an account your office, its bots, apps and contacts are kept, and your bots can work for you. There’s no password: we email you a link.')}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => onAuth('start')}
+            className="px-4 py-2 rounded-full bg-accent text-accent-fg text-xs font-semibold hover:bg-accent/90 transition-colors"
+          >
+            {t('Create your account')}
+          </button>
+          <button
+            type="button"
+            onClick={() => onAuth('signin')}
+            className="px-4 py-2 rounded-full border border-white/10 text-xs text-neutral-300 hover:text-white hover:border-white/20 transition-colors"
+          >
+            {t('Sign in')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 const AccountPanel: React.FC<{ userProfile: UserProfile | null; onRefreshProfile: () => Promise<void> }> = ({
   userProfile,
@@ -294,10 +349,10 @@ export const SettingsView: React.FC<SettingsViewProps> = (props) => {
 
   const canManageApps = !!userProfile?.local_mode || !!userProfile?.is_admin;
   const sections: [SettingsSection, string][] = [
-    ...(isGuest ? [] : ([['account', t('Account')]] as [SettingsSection, string][])),
+    ['account', t('Account')],
     ['appearance', t('Appearance')],
     ['voice', t('Voice')],
-    ...(isGuest ? [] : ([['connections', t('Connections')]] as [SettingsSection, string][])),
+    ['connections', t('Connections')],
     ...(userProfile?.is_admin ? ([['admin', t('Admin')]] as [SettingsSection, string][]) : []),
   ];
   const shown = sections.some(([id]) => id === section) ? section : sections[0][0];
@@ -329,7 +384,15 @@ export const SettingsView: React.FC<SettingsViewProps> = (props) => {
         {shown === 'account' && (
           <div className="space-y-5">
             {(userProfile?.local_mode || !!(window as any).__TAURI__) && <UpdatesCard />}
-            <AccountPanel userProfile={userProfile} onRefreshProfile={props.onRefreshProfile} />
+            {isGuest || props.isTrial ? (
+              <GuestAccount
+                trial={!!props.isTrial}
+                until={userProfile?.guest_until}
+                onAuth={props.onAuth ?? (() => props.onRequireAuth())}
+              />
+            ) : (
+              <AccountPanel userProfile={userProfile} onRefreshProfile={props.onRefreshProfile} />
+            )}
           </div>
         )}
         {shown === 'appearance' && (
@@ -353,7 +416,7 @@ export const SettingsView: React.FC<SettingsViewProps> = (props) => {
             offices={props.offices}
             threads={props.threads}
             initialOfficeId={props.initialOfficeId}
-            isGuest={isGuest}
+            isGuest={isGuest || !!props.isTrial}
             onRequireAuth={props.onRequireAuth}
             onNotice={props.onNotice}
             onOpenDevices={props.onOpenDevices}

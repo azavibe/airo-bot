@@ -3,7 +3,6 @@ import {
   Plus,
   Search,
   X,
-  User,
   Settings,
   CircleDashedCheck,
   PanelLeftClose,
@@ -41,6 +40,12 @@ interface SidebarProps {
   onOpenSettings: () => void;
   /** 'start' for someone new, 'signin' for an existing account. */
   onOpenAuth: (intent: 'start' | 'signin') => void;
+  /** Airo, the chat for someone without an account (and a guest): its
+   *  menu entry, so they can always get back to it. */
+  onOpenAiro?: () => void;
+  airoActive?: boolean;
+  /** A guest account (trying Airobot before signing up). */
+  isTrial?: boolean;
   onOpenSearch: () => void;
   onNewOffice: () => void;
   onNewBot: (office: Office) => void;
@@ -144,6 +149,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onChangeTab,
   onOpenSettings,
   onOpenAuth,
+  onOpenAiro,
+  airoActive,
+  isTrial,
   onOpenSearch,
   onNewOffice,
   onNewBot,
@@ -220,8 +228,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     ];
   };
   const isAuthenticated = userProfile?.authenticated ?? false;
-  const displayHandle =
-    userProfile?.handle || (userProfile?.email ? userProfile.email.split('@')[0] : 'you');
+  const displayHandle = isTrial
+    ? tr('Guest')
+    : userProfile?.handle || (userProfile?.email ? userProfile.email.split('@')[0] : 'you');
   const avatarLetter = (displayHandle || 'Y').charAt(0).toUpperCase();
   const [collapsed, setCollapsed] = useState<string[]>(loadCollapsed);
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -281,7 +290,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           )}
           <button
-            onClick={isAuthenticated ? onNewOffice : () => onOpenAuth('start')}
+            onClick={onNewOffice}
             className={railButton(false)}
             title={tr('New office')}
             aria-label={tr('New office')}
@@ -293,6 +302,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button onClick={onOpenSearch} className={railButton(false)} title={`Search (${isMac ? '⌘K' : 'Ctrl K'})`} aria-label="Search">
             <Search className="w-4 h-4" />
           </button>
+          {onOpenAiro && (
+            <button
+              onClick={onOpenAiro}
+              aria-current={airoActive ? 'page' : undefined}
+              className={railButton(!!airoActive)}
+              title="Airo"
+              aria-label="Airo"
+            >
+              <AiroGlyph className="w-4 h-4" />
+            </button>
+          )}
           {navItems.map((item) => (
             <button
               key={item.tab}
@@ -353,14 +373,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
         <div className="panel-footer w-full !px-0 justify-center">
           <button
-            onClick={isAuthenticated ? onOpenSettings : () => onOpenAuth('signin')}
+            onClick={onOpenSettings}
             aria-current={activeTab === 'settings' ? 'page' : undefined}
             className={railButton(activeTab === 'settings')}
-            title={isAuthenticated ? `@${displayHandle} · ${tr('Account & settings')}` : tr('Sign in')}
-            aria-label={isAuthenticated ? tr('Account & settings') : tr('Sign in')}
+            title={tr('Account & settings')}
+            aria-label={tr('Account & settings')}
           >
             <span className="w-8 h-8 rounded-full bg-white/10 border border-white/15 flex items-center justify-center text-xs font-semibold text-white">
-              {isAuthenticated ? avatarLetter : <User className="w-4 h-4" />}
+              {isAuthenticated ? avatarLetter : 'G'}
             </span>
           </button>
         </div>
@@ -374,7 +394,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-3 pb-3">
         {/* New and Search: level with the other panels' headers */}
         <div className="h-14 flex items-center gap-1">
-          <button onClick={isAuthenticated ? onNewOffice : () => onOpenAuth('start')} className={`${rowClass(false)} !text-white flex-1`}>
+          <button onClick={onNewOffice} className={`${rowClass(false)} !text-white flex-1`}>
             <span className="w-5 h-5 -ml-0.5 rounded-full bg-accent text-accent-fg flex items-center justify-center flex-shrink-0">
               <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
             </span>
@@ -415,11 +435,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Menu */}
         <nav className="mt-1 space-y-0.5">
-          {onCloseMobile && (
-            <button onClick={() => go('chat')} className={rowClass(activeTab === 'chat')}>
-              <MessageSquare className="w-4 h-4" />
-              <span className="flex-1 text-left">{tr('Chat')}</span>
+          {onOpenAiro ? (
+            <button
+              onClick={() => {
+                onOpenAiro();
+                onCloseMobile?.();
+              }}
+              aria-current={airoActive ? 'page' : undefined}
+              className={rowClass(!!airoActive)}
+            >
+              <AiroGlyph className="w-4 h-4" />
+              <span className="flex-1 text-left">Airo</span>
             </button>
+          ) : (
+            onCloseMobile && (
+              <button onClick={() => go('chat')} className={rowClass(activeTab === 'chat')}>
+                <MessageSquare className="w-4 h-4" />
+                <span className="flex-1 text-left">{tr('Chat')}</span>
+              </button>
+            )
           )}
           {navItems.map((item) => (
             <button
@@ -443,10 +477,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {tr('Your offices and their rooms show up here. Each office is one business, with its own bots and apps.')}
               </p>
               <button
-                onClick={() => onOpenAuth('start')}
+                onClick={onNewOffice}
                 className="px-3 py-1.5 rounded-full bg-white/10 text-white text-xs font-semibold hover:bg-white/15 transition-colors"
               >
-                {tr('Get started')}
+                {tr('Start your office')}
               </button>
             </div>
           ) : (
@@ -596,53 +630,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Account, level with the chat composer and the dashboard footer */}
       <div className="panel-footer px-3">
-        {isAuthenticated ? (
-          <button
-            onClick={onOpenSettings}
-            aria-current={activeTab === 'settings' ? 'page' : undefined}
-            className={`flex-1 min-w-0 h-11 flex items-center justify-between gap-2 px-2 rounded-xl transition-colors text-left ${
-              activeTab === 'settings' ? 'bg-white/10' : 'hover:bg-white/[0.05]'
-            }`}
-            title={tr('Account & settings')}
-          >
-            <span className="flex items-center gap-2.5 min-w-0">
-              <span className="w-8 h-8 rounded-full bg-white/10 border border-white/15 flex items-center justify-center flex-shrink-0 text-xs font-semibold text-white">
-                {avatarLetter}
+        {/* The same row signed in or not: it opens Settings, where Account
+            is the way to sign up or in for someone without an account. */}
+        <button
+          onClick={onOpenSettings}
+          aria-current={activeTab === 'settings' ? 'page' : undefined}
+          className={`flex-1 min-w-0 h-11 flex items-center justify-between gap-2 px-2 rounded-xl transition-colors text-left ${
+            activeTab === 'settings' ? 'bg-white/10' : 'hover:bg-white/[0.05]'
+          }`}
+          title={tr('Account & settings')}
+        >
+          <span className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-full bg-white/10 border border-white/15 flex items-center justify-center flex-shrink-0 text-xs font-semibold text-white">
+              {isAuthenticated ? avatarLetter : 'G'}
+            </span>
+            <span className="min-w-0">
+              <span className="block text-[13px] font-medium text-white truncate">
+                {isAuthenticated && !isTrial ? `@${displayHandle}` : tr('Guest')}
               </span>
-              <span className="min-w-0">
-                <span className="block text-[13px] font-medium text-white truncate">@{displayHandle}</span>
-                <span className="block text-[11px] text-neutral-400">{tr('Account & settings')}</span>
+              <span className="block text-[11px] text-neutral-400 truncate">
+                {isAuthenticated && !isTrial ? tr('Account & settings') : tr('Sign up, sign in & settings')}
               </span>
             </span>
-            <Settings className="w-4 h-4 text-neutral-400 flex-shrink-0" />
-          </button>
-        ) : (
-          <div className="flex-1 min-w-0 flex items-center justify-between px-2">
-            <span className="flex items-center gap-2 min-w-0">
-              <span className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-neutral-400">
-                <User className="w-4 h-4" />
-              </span>
-              <span className="text-xs text-neutral-400">{tr('Guest')}</span>
-            </span>
-            <span className="flex items-center gap-1">
-              <button
-                onClick={onOpenSettings}
-                title={tr('Settings')}
-                aria-label={tr('Settings')}
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-neutral-400 hover:text-white hover:bg-white/[0.06] transition-colors"
-              >
-                <Settings className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => onOpenAuth('signin')}
-                className="px-3 py-1.5 rounded-full bg-accent text-accent-fg text-xs font-semibold hover:bg-accent/90 transition-colors"
-              >
-                {tr('Sign in')}
-              </button>
-            </span>
-          </div>
-        )}
+          </span>
+          <Settings className="w-4 h-4 text-neutral-400 flex-shrink-0" aria-hidden="true" />
+        </button>
       </div>
     </aside>
   );
 };
+
+/** Airo's mark in menus: a small face. */
+export const AiroGlyph: React.FC<{ className?: string }> = ({ className }) => (
+  <svg viewBox="0 0 16 16" className={className} aria-hidden="true" fill="none">
+    <rect x="1.5" y="3" width="13" height="10" rx="4" stroke="currentColor" strokeWidth="1.4" />
+    <rect x="5" y="6.5" width="1.6" height="3" rx="0.8" fill="currentColor" />
+    <rect x="9.4" y="6.5" width="1.6" height="3" rx="0.8" fill="currentColor" />
+  </svg>
+);

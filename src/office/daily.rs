@@ -130,6 +130,12 @@ pub async fn run_daily_plan_loop(state: AppState) {
             Ok(n) => tracing::info!(rows = n, "front desk: old visitor data removed"),
             Err(error) => tracing::warn!(?error, "front desk retention failed"),
         }
+        // Guests nobody claimed are removed after 30 days.
+        match crate::guest::forget_expired(&state.pool).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(guests = n, "unclaimed guests removed"),
+            Err(error) => tracing::warn!(?error, "guest cleanup failed"),
+        }
         // ...and posts its morning digest in the office chat.
         if let Err(error) = crate::front_desk::run_digest(&state, false).await {
             tracing::warn!(?error, "front desk digest failed");

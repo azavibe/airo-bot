@@ -20,6 +20,18 @@ pub struct User {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
+    /// Set while this is a guest account (someone trying Airobot before
+    /// signing up): when it is removed if not claimed. See `guest.rs`.
+    #[sqlx(default)]
+    pub guest_until: Option<DateTime<Utc>>,
+}
+
+impl User {
+    /// A guest account: no real address, no AI credits, no outside
+    /// connections, until it is claimed by signing up.
+    pub fn is_guest(&self) -> bool {
+        self.guest_until.is_some()
+    }
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]

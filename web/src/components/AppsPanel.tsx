@@ -10,6 +10,10 @@ import { msg, useT } from '../i18n';
 interface AppsPanelProps {
   /** On this computer: the person's own AI, no credits. */
   localMode?: boolean;
+  /** No account yet (a visitor or a guest): no credits to show, so the
+   *  footer is the way to an account instead. */
+  guest?: boolean;
+  onCreateAccount?: () => void;
   /** The office whose apps these are. */
   officeName?: string;
   apps: OfficeApp[];
@@ -100,6 +104,8 @@ export const AppsPanel: React.FC<AppsPanelProps> = ({
   onAddApp,
   wallet,
   localMode = false,
+  guest = false,
+  onCreateAccount,
   onNavigateTab,
 }) => {
   const [subTab, setSubTab] = useState<'Apps' | 'Approvals'>('Apps');
@@ -257,7 +263,25 @@ export const AppsPanel: React.FC<AppsPanelProps> = ({
       {/* Footer, level with the dock and sidebar profile row: the credit
           balance. On this computer there are no credits, so no footer (it
           only said "AI on this computer" and led nowhere useful). */}
-      {!localMode && (
+      {!localMode && guest && (
+        <div className="panel-footer w-full px-5 justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <Zap className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <div className="text-[12px] font-semibold text-white truncate">{t('Bots work with an account')}</div>
+              <div className="text-[10px] text-neutral-400 truncate">{t('Starting credits are included.')}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onCreateAccount}
+            className="px-3 py-1.5 rounded-full bg-accent text-accent-fg text-[11px] font-semibold hover:bg-accent/90 transition-colors flex-shrink-0"
+          >
+            {t('Create your account')}
+          </button>
+        </div>
+      )}
+      {!localMode && !guest && (
       <button
         onClick={() => onNavigateTab('bots')}
         title={t('Open Bots for credit details')}

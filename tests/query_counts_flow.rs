@@ -30,10 +30,32 @@ where
         let in_request = ctx
             .event_scope(event)
             .is_some_and(|mut scope| scope.any(|span| span.name() == "request"));
-        if event.metadata().target() == "sqlx::query" && in_request {
+        if event.metadata().target() == "sqlx::query" && in_request && !type_lookup(event) {
             QUERIES.with(|n| n.set(n.get() + 1));
         }
     }
+}
+
+/// sqlx asks Postgres about a type (CITEXT here) the first time each pool
+/// connection meets it. That runs once per connection, in whichever request
+/// first lands on a new one, so it isn't any request's own cost.
+fn type_lookup(event: &tracing::Event<'_>) -> bool {
+    struct Statement(bool);
+    impl tracing::field::Visit for Statement {
+        fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+            if field.name() == "summary" || field.name() == "db.statement" {
+                self.0 |= format!("{value:?}").contains("oid::regtype");
+            }
+        }
+        fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+            if field.name() == "summary" || field.name() == "db.statement" {
+                self.0 |= value.contains("oid::regtype");
+            }
+        }
+    }
+    let mut found = Statement(false);
+    event.record(&mut found);
+    found.0
 }
 
 async fn sign_in(pool: &PgPool, email: &str, handle: &str) -> String {

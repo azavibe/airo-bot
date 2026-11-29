@@ -11,9 +11,11 @@ import { ExampleLabel, GuestIntro, GuestPage, OpenAuth } from './GuestWelcome';
 interface Props {
   onAuth: OpenAuth;
   bottomDock: React.ReactNode;
+  /** Starts the page's work right away, in a guest office (no email). */
+  onTry?: () => void;
 }
 
-export const GuestApprovals: React.FC<Props> = ({ onAuth, bottomDock }) => {
+export const GuestApprovals: React.FC<Props> = ({ onAuth, bottomDock, onTry }) => {
   const t = useT();
   return (
     <GuestPage title={t('Approvals')} bottomDock={bottomDock}>
@@ -22,6 +24,7 @@ export const GuestApprovals: React.FC<Props> = ({ onAuth, bottomDock }) => {
         title={t('Nothing important goes out without your OK')}
         text={t('Before a bot spends money, posts in public or messages a client, it asks here. You approve or say no in one tap.')}
         onAuth={onAuth}
+        primary={onTry && { label: t('Set up your office'), onClick: onTry }}
       >
         <div className="glass-panel p-4 space-y-3 border-white/15" aria-hidden="true">
           <div className="flex items-center justify-between gap-2">
@@ -57,7 +60,7 @@ const STARTER_BOTS: { name: string; job: string }[] = [
   { name: 'Scheduler', job: msg('Books appointments into your calendar.') },
 ];
 
-export const GuestBots: React.FC<Props> = ({ onAuth, bottomDock }) => {
+export const GuestBots: React.FC<Props> = ({ onAuth, bottomDock, onTry }) => {
   const t = useT();
   return (
     <GuestPage title={t('Bots')} bottomDock={bottomDock}>
@@ -66,6 +69,7 @@ export const GuestBots: React.FC<Props> = ({ onAuth, bottomDock }) => {
         title={t('A team that works while you do')}
         text={t('Tell the Architect what your business does and it sets up the bots you need. Each one has a job, its own room and a spending limit you choose.')}
         onAuth={onAuth}
+        primary={onTry && { label: t('Set up your team'), onClick: onTry }}
       >
         <ul className="glass-panel divide-y divide-white/[0.06] border-white/15">
           {STARTER_BOTS.map((bot) => (
@@ -83,7 +87,7 @@ export const GuestBots: React.FC<Props> = ({ onAuth, bottomDock }) => {
   );
 };
 
-export const GuestContacts: React.FC<Props> = ({ onAuth, bottomDock }) => {
+export const GuestContacts: React.FC<Props> = ({ onAuth, bottomDock, onTry }) => {
   const t = useT();
   return (
     <GuestPage title={t('Contacts')} bottomDock={bottomDock}>
@@ -92,6 +96,7 @@ export const GuestContacts: React.FC<Props> = ({ onAuth, bottomDock }) => {
         title={t('Everyone your business talks to, in one place')}
         text={t('Customers and leads are added from chats, your apps and Stripe, with what the bots know about each one.')}
         onAuth={onAuth}
+        primary={onTry && { label: t('Add your first contact'), onClick: onTry }}
       >
         <div className="glass-panel p-4 space-y-2 border-white/15" aria-hidden="true">
           <div className="flex items-center justify-between gap-2">
@@ -115,7 +120,7 @@ export const GuestContacts: React.FC<Props> = ({ onAuth, bottomDock }) => {
   );
 };
 
-export const GuestWorkflows: React.FC<Props> = ({ onAuth, bottomDock }) => {
+export const GuestWorkflows: React.FC<Props> = ({ onAuth, bottomDock, onTry }) => {
   const t = useT();
   const steps = [
     t('Confirm the order with the customer'),
@@ -129,6 +134,7 @@ export const GuestWorkflows: React.FC<Props> = ({ onAuth, bottomDock }) => {
         title={t('Write it down once, done the same way every time')}
         text={t('A playbook is the steps for a job, like handling a new order. Bots follow it, and each run teaches them to do it better.')}
         onAuth={onAuth}
+        primary={onTry && { label: t('Write a playbook'), onClick: onTry }}
       >
         <div className="glass-panel p-4 space-y-3 border-white/15" aria-hidden="true">
           <div className="flex items-center justify-between gap-2">

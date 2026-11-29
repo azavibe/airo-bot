@@ -7,6 +7,31 @@ app and the desktop app share one version number. A release is tagged
 
 ## Unreleased
 
+### Added
+- Try everything without an account. The first time someone who isn't
+  signed in makes something (an office, a bot, an app, a contact, a
+  playbook), they get a guest office: no email, everything works except AI
+  (bots start once the account exists) and outside connections. Signing up
+  keeps all of it, even when the email link opens in another browser; an
+  email that already has an account gets the guest's office added to it.
+  Unclaimed guest offices are removed after 30 days. Pages for visitors now
+  start the work right away ("Set up your team", "Add your first contact",
+  "Write a playbook"), and a slim line says how long the guest office is
+  kept, with the way to keep it.
+- `airobot sign-in-link you@example.com` on the server prints a one-time
+  sign-in link, for the first sign-in before mail is set up.
+
+### Changed
+- Appearance saves itself as you change it; no Save button. Reset to
+  default is still there.
+- Settings shows the same tabs to everyone: Account (the way to sign up or
+  in, when not signed in), Appearance, Voice and Connections. The account
+  row at the bottom of the sidebar is the same for guests, and opens it.
+- The menu has an Airo entry for visitors and guests, so the chat with
+  Airo is always one tap away.
+- The dashboard's footer tells visitors and guests that bots work with an
+  account, instead of showing an empty credit balance.
+
 ## 0.8.2 — 2026-11-29
 
 ### Added
