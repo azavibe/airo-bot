@@ -408,12 +408,6 @@ const words: Dictionary = {
   "Everyone your business talks to, in one place": "Все, с кем общается ваш бизнес, в одном месте",
   "Customers and leads are added from chats, your apps and Stripe, with what the bots know about each one.": "Клиенты и лиды добавляются из чатов, ваших приложений и Stripe вместе с тем, что о них знают боты.",
   "Ordered three birthday cakes for Saturday. Prefers WhatsApp. Paid the last invoice on time.": "Заказала три торта ко дню рождения на субботу. Предпочитает WhatsApp. Оплатила последний счёт вовремя.",
-  "Confirm the order with the customer": "Подтвердить заказ с клиентом",
-  "Add it to the pipeline": "Добавить в воронку",
-  "Send the invoice when it is ready": "Отправить счёт, когда он готов",
-  "Write it down once, done the same way every time": "Запишите один раз, и всё будет делаться одинаково",
-  "A playbook is the steps for a job, like handling a new order. Bots follow it, and each run teaches them to do it better.": "Сценарий — это шаги для задачи, например для нового заказа. Боты следуют ему, и каждый запуск учит их делать лучше.",
-  "New order": "Новый заказ",
   "Example": "Пример",
   "Your offices and their rooms show up here. Each office is one business, with its own bots and apps.": "Здесь появятся ваши офисы и их комнаты. Каждый офис — это отдельный бизнес со своими ботами и приложениями.",
   "AI": "ИИ",
@@ -448,7 +442,6 @@ const words: Dictionary = {
   "Set up your office": "Настроить офис",
   "Set up your team": "Собрать команду",
   "Add your first contact": "Добавить первый контакт",
-  "Write a playbook": "Написать сценарий",
   "No email needed to try. Create your account later to keep it.": "Чтобы попробовать, почта не нужна. Создайте аккаунт позже, чтобы всё сохранить.",
   "You’re trying Airobot as a guest. Your office is kept on this browser until {date}.": "Вы пробуете Airobot как гость. Офис хранится в этом браузере до {date}.",
   "You’re trying Airobot as a guest.": "Вы пробуете Airobot как гость.",
@@ -463,7 +456,8 @@ const words: Dictionary = {
   "What your business does…": "Чем занимается ваш бизнес…",
   "Ask {name} anything…": "Спросите {name} о чём угодно…",
   "Tap a reply, or write your own…": "Выберите ответ или напишите свой…",
-  "Quick replies": "Быстрые ответы"
+  "Quick replies": "Быстрые ответы",
+  "Added to your playbooks. Make it yours, then run it.": "Добавлено в ваши сценарии. Настройте его под себя и запустите."
 };
 
 export default words;

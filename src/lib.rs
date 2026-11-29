@@ -665,6 +665,12 @@ pub fn app(state: AppState) -> Router {
         )
         // A guest account, the first time someone makes something.
         .route("/api/guest", post(guest::start))
+        // Ready-made playbooks anyone can read; using one copies it.
+        .route("/api/playbook-templates", get(handlers::templates::list))
+        .route(
+            "/api/playbook-templates/{slug}/use",
+            post(handlers::templates::use_template),
+        )
         // The front desk: Airo answers visitors who aren't signed in.
         .route("/api/front-desk", get(front_desk::status))
         .route("/api/front-desk/visit", post(front_desk::visit))

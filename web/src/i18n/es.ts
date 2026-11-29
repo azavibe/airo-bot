@@ -408,12 +408,6 @@ const words: Dictionary = {
   "Everyone your business talks to, in one place": "Todas las personas con las que habla tu negocio, en un solo lugar",
   "Customers and leads are added from chats, your apps and Stripe, with what the bots know about each one.": "Los clientes y contactos comerciales se añaden desde los chats, tus apps y Stripe, con lo que los bots saben de cada uno.",
   "Ordered three birthday cakes for Saturday. Prefers WhatsApp. Paid the last invoice on time.": "Encargó tres tartas de cumpleaños para el sábado. Prefiere WhatsApp. Pagó la última factura a tiempo.",
-  "Confirm the order with the customer": "Confirmar el pedido con el cliente",
-  "Add it to the pipeline": "Añadirlo al embudo de ventas",
-  "Send the invoice when it is ready": "Enviar la factura cuando esté lista",
-  "Write it down once, done the same way every time": "Escríbelo una vez y se hará igual siempre",
-  "A playbook is the steps for a job, like handling a new order. Bots follow it, and each run teaches them to do it better.": "Una guía son los pasos de una tarea, como gestionar un pedido nuevo. Los bots la siguen y cada ejecución les enseña a hacerlo mejor.",
-  "New order": "Pedido nuevo",
   "Example": "Ejemplo",
   "Your offices and their rooms show up here. Each office is one business, with its own bots and apps.": "Aquí aparecen tus oficinas y sus salas. Cada oficina es un negocio, con sus propios bots y apps.",
   "AI": "IA",
@@ -448,7 +442,6 @@ const words: Dictionary = {
   "Set up your office": "Configurar tu oficina",
   "Set up your team": "Configurar tu equipo",
   "Add your first contact": "Añadir tu primer contacto",
-  "Write a playbook": "Escribir una guía",
   "No email needed to try. Create your account later to keep it.": "No hace falta correo para probar. Crea tu cuenta después para conservarlo.",
   "You’re trying Airobot as a guest. Your office is kept on this browser until {date}.": "Estás probando Airobot como invitado. Tu oficina se guarda en este navegador hasta el {date}.",
   "You’re trying Airobot as a guest.": "Estás probando Airobot como invitado.",
@@ -463,7 +456,8 @@ const words: Dictionary = {
   "What your business does…": "A qué se dedica tu negocio…",
   "Ask {name} anything…": "Pregúntale a {name} lo que quieras…",
   "Tap a reply, or write your own…": "Toca una respuesta o escribe la tuya…",
-  "Quick replies": "Respuestas rápidas"
+  "Quick replies": "Respuestas rápidas",
+  "Added to your playbooks. Make it yours, then run it.": "Añadido a tus guías. Adáptalo y luego ejecútalo."
 };
 
 export default words;

@@ -56,7 +56,6 @@ const ContactsView = lazyScreen(() => import('./components/ContactsView'), (m) =
 const GuestApprovals = lazyScreen(() => import('./components/GuestPages'), (m) => m.GuestApprovals);
 const GuestBots = lazyScreen(() => import('./components/GuestPages'), (m) => m.GuestBots);
 const GuestContacts = lazyScreen(() => import('./components/GuestPages'), (m) => m.GuestContacts);
-const GuestWorkflows = lazyScreen(() => import('./components/GuestPages'), (m) => m.GuestWorkflows);
 const SearchPalette = lazyScreen(() => import('./components/SearchPalette'), (m) => m.SearchPalette);
 const TeamModal = lazyScreen(() => import('./components/TeamModal'), (m) => m.TeamModal);
 const EditOfficeDialog = lazyScreen(() => import('./components/EditOfficeDialog'), (m) => m.EditOfficeDialog);
@@ -487,6 +486,22 @@ export const App: React.FC = () => {
       setIsOnboardOpen(true);
     }
   };
+  /** A template, or someone's public playbook, copied into this person's
+   *  playbooks (a visitor gets a guest office first) and opened. */
+  const usePlaybook = async (what: { template: string } | { fork: string }) => {
+    if (isGuest && !(await ensureAccount(true)).ok) return;
+    const data = await postJson(
+      'template' in what
+        ? `/api/playbook-templates/${encodeURIComponent(what.template)}/use`
+        : `/procedures/${what.fork}/fork`,
+      { idempotency_key: newKey() }
+    );
+    await refreshProcedures();
+    const id: string | undefined = data?.id ?? data?.procedure?.id;
+    if (id) setFocusWorkflowId(id);
+    showOk(tr('Added to your playbooks. Make it yours, then run it.'));
+  };
+
   /** "Set it up" in Airo's chat: the guest office (made now if needed),
    *  set up with what the visitor chose there. Airo says how it went. */
   const setupFromChat = async (setup: DeskSetup): Promise<boolean> => {
@@ -1857,9 +1872,6 @@ export const App: React.FC = () => {
           <div className={`col-span-12 h-full min-h-0 overflow-hidden ${wideSpan}`}>
             <div className="glass-panel h-full min-h-0 overflow-hidden flex flex-col">
               <Suspense fallback={null}>
-                {isGuest && procedures.length === 0 ? (
-                  <GuestWorkflows onAuth={openAuth} bottomDock={dockElement} onTry={() => startHere('playbook')} />
-                ) : (
                 <WorkflowsView
                   procedures={procedures}
                   focusId={focusWorkflowId}
@@ -1868,12 +1880,14 @@ export const App: React.FC = () => {
                   startCreating={startForm === 'playbook'}
                   isGuest={isGuest}
                   onRequireAuth={() => startHere('playbook')}
+                  needsAccount={isTrial}
+                  onCreateAccount={() => openAuth('start')}
+                  onUse={usePlaybook}
                   onEvolveProcedure={handleEvolveProcedure}
                   onProceduresChanged={refreshProcedures}
                   onOpenOnboard={openOnboard}
                   bottomDock={dockElement}
                 />
-                )}
               </Suspense>
             </div>
           </div>

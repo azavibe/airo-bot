@@ -893,6 +893,11 @@ pub async fn create_workflow(
         &Uuid::new_v4().simple().to_string()[..6]
     );
     let visibility = body.visibility;
+    if visibility != Visibility::Private && super::procedures::caller_is_guest(&caller) {
+        return Err(AppError::BadRequest(
+            super::procedures::GUEST_SHARE.to_string(),
+        ));
+    }
 
     let mut tx = state.pool.begin().await?;
 
@@ -1032,6 +1037,14 @@ pub async fn update_workflow(
         .unwrap_or(&procedure.check_description)
         .trim();
     let visibility = body.visibility.unwrap_or(procedure.visibility);
+    if visibility != procedure.visibility
+        && visibility != Visibility::Private
+        && super::procedures::caller_is_guest(&caller)
+    {
+        return Err(AppError::BadRequest(
+            super::procedures::GUEST_SHARE.to_string(),
+        ));
+    }
     let next_version = procedure.current_version + 1;
 
     let mut tx = state.pool.begin().await?;
@@ -1364,6 +1377,107 @@ struct RunDetailTemplate {
     active_tab: &'static str,
 }
 
+/// A playbook's steps from its text: each numbered or bulleted line is a
+/// step; text without such lines is one step.
+fn text_steps(title: &str, body: &str) -> Vec<(String, String)> {
+    let mut steps = Vec::new();
+    for line in body.lines() {
+        let line = line.trim_start();
+        let digits = line.chars().take_while(char::is_ascii_digit).count();
+        let rest = if digits > 0 {
+            line[digits..]
+                .strip_prefix(['.', ')'])
+                .and_then(|r| r.strip_prefix(' '))
+        } else {
+            line.strip_prefix(['-', '*', '•'])
+                .and_then(|r| r.strip_prefix(' '))
+        };
+        let Some(text) = rest.map(str::trim).filter(|t| !t.is_empty()) else {
+            continue;
+        };
+        steps.push((step_title(text), text.to_string()));
+    }
+    if steps.is_empty() && !body.trim().is_empty() {
+        steps.push((title.chars().take(200).collect(), body.trim().to_string()));
+    }
+    steps
+}
+
+/// A step's short name: its first sentence, cut to about 80 characters.
+fn step_title(text: &str) -> String {
+    let first = text
+        .split_terminator(['.', ':', ';'])
+        .next()
+        .unwrap_or(text)
+        .trim();
+    if first.chars().count() <= 80 {
+        return first.to_string();
+    }
+    let mut cut: String = first.chars().take(80).collect();
+    if let Some(space) = cut.rfind(' ') {
+        cut.truncate(space);
+    }
+    format!("{cut}…")
+}
+
+/// Makes the step rows of a playbook version from its text, once: runs
+/// started together wait on the playbook's row, and the second finds the
+/// steps the first made.
+async fn steps_from_text(
+    pool: &sqlx::PgPool,
+    procedure: &Procedure,
+    version: i32,
+) -> Result<Vec<WorkflowStep>, AppError> {
+    let body: Option<String> = sqlx::query_scalar(
+        "SELECT body FROM procedure_versions WHERE procedure_id = $1 AND version = $2",
+    )
+    .bind(procedure.id)
+    .bind(version)
+    .fetch_optional(pool)
+    .await?;
+    let Some(body) =
+        body.or_else(|| (version == procedure.current_version).then(|| procedure.body.clone()))
+    else {
+        return Ok(Vec::new());
+    };
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT id FROM procedures WHERE id = $1 FOR UPDATE")
+        .bind(procedure.id)
+        .execute(&mut *tx)
+        .await?;
+    let select = "SELECT * FROM workflow_steps
+         WHERE procedure_id = $1 AND version = $2 AND deleted_at IS NULL
+         ORDER BY step_order ASC";
+    let existing = sqlx::query_as::<_, WorkflowStep>(select)
+        .bind(procedure.id)
+        .bind(version)
+        .fetch_all(&mut *tx)
+        .await?;
+    if existing.is_empty() {
+        for (order, (title, instructions)) in text_steps(&procedure.title, &body).iter().enumerate()
+        {
+            sqlx::query(
+                "INSERT INTO workflow_steps (procedure_id, version, step_order, title, instructions)
+                 VALUES ($1, $2, $3, $4, $5)",
+            )
+            .bind(procedure.id)
+            .bind(version)
+            .bind(order as i32 + 1)
+            .bind(title)
+            .bind(instructions)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    let steps = sqlx::query_as::<_, WorkflowStep>(select)
+        .bind(procedure.id)
+        .bind(version)
+        .fetch_all(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(steps)
+}
+
 pub async fn start_workflow_run(
     State(state): State<AppState>,
     caller: Caller,
@@ -1395,6 +1509,13 @@ pub async fn start_workflow_run(
     .fetch_all(&state.pool)
     .await?;
 
+    // A playbook written as text (the Workflows form, a template) has no
+    // step rows yet: its owner's first run makes them from its lines.
+    let steps = if steps.is_empty() && procedure.user_id == user_id {
+        steps_from_text(&state.pool, &procedure, version).await?
+    } else {
+        steps
+    };
     if steps.is_empty() {
         return Err(AppError::BadRequest(
             "workflow has no steps defined".to_string(),
@@ -2694,4 +2815,42 @@ pub async fn edit_board(
     }
 
     Ok(Json(json!({ "board": updated })).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbered_and_bulleted_lines_are_steps() {
+        let steps = text_steps(
+            "Chase",
+            "Intro line.\n1. List the overdue invoices.\n2) Send a polite reminder: amount and date.\n   - Tell the owner\n\nDone.",
+        );
+        let titles: Vec<&str> = steps.iter().map(|s| s.0.as_str()).collect();
+        assert_eq!(
+            titles,
+            [
+                "List the overdue invoices",
+                "Send a polite reminder",
+                "Tell the owner"
+            ]
+        );
+        assert_eq!(steps[1].1, "Send a polite reminder: amount and date.");
+        // No list: the whole text is one step, named after the playbook.
+        let one = text_steps("Say hi", "Greet every new customer by name.");
+        assert_eq!(
+            one,
+            [(
+                "Say hi".to_string(),
+                "Greet every new customer by name.".to_string()
+            )]
+        );
+        assert!(text_steps("Empty", "   ").is_empty());
+        // Long first sentences are cut on a word.
+        let long = step_title(&"word ".repeat(30));
+        assert!(long.ends_with('…') && long.chars().count() <= 81, "{long}");
+        // "2024 plan" isn't a step: digits must be followed by "." or ")".
+        assert!(text_steps("T", "2024 plan\n1. Real step").len() == 1);
+    }
 }

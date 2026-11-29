@@ -263,6 +263,19 @@ fn guest_may_not(method: &Method, path: &str) -> bool {
     if NEVER.iter().any(|p| path.starts_with(p)) {
         return true;
     }
+    // Playbooks: running one (AI) and anything others see (publishing,
+    // comments, sending) wait for the account; writing and editing don't.
+    for prefix in ["/procedures/", "/workflows/"] {
+        if let Some(rest) = path.strip_prefix(prefix) {
+            let mut parts = rest.split('/');
+            let _playbook = parts.next();
+            if let Some(action) = parts.next() {
+                if matches!(action, "runs" | "publish" | "comments" | "send") {
+                    return true;
+                }
+            }
+        }
+    }
     // Per office: channels and sharing.
     if let Some(rest) = path.strip_prefix("/api/offices/") {
         let mut parts = rest.split('/');
@@ -375,6 +388,10 @@ mod tests {
             "/api/sync/link",
             "/connect/openrouter",
             "/api/admin/front-desk",
+            "/procedures/1/runs",
+            "/workflows/1/runs",
+            "/procedures/1/publish",
+            "/procedures/1/comments",
         ] {
             assert!(guest_may_not(&post, path), "{path}");
         }
@@ -385,6 +402,10 @@ mod tests {
             "/api/office/onboard",
             "/threads/1/notes",
             "/api/procedures",
+            "/procedures",
+            "/procedures/1",
+            "/procedures/1/fork",
+            "/api/playbook-templates/follow-up-a-new-lead/use",
         ] {
             assert!(!guest_may_not(&post, path), "{path}");
         }

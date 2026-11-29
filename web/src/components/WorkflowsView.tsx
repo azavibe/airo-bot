@@ -14,6 +14,7 @@ import {
   Link2,
   Lock,
   X,
+  BookOpen,
 } from 'lucide-react';
 
 interface WorkflowsViewProps {
@@ -29,7 +30,35 @@ interface WorkflowsViewProps {
   bottomDock?: React.ReactNode;
   /** Opens with a new playbook's form (someone who just started a guest office to write one). */
   startCreating?: boolean;
+  /** A guest account: bots wait for a real one, so running, improving and
+   *  sharing open sign-up instead. */
+  needsAccount?: boolean;
+  onCreateAccount?: () => void;
+  /** Copies a template (by slug) or someone's public playbook (by id) into
+   *  the person's playbooks, making a guest account first for a visitor. */
+  onUse?: (what: { template: string } | { fork: string }) => Promise<void>;
 }
+
+/** A ready-made playbook (src/playbook_templates.json), readable by anyone. */
+interface Template {
+  slug: string;
+  team: string;
+  title: string;
+  summary: string;
+  body: string;
+  check_description: string;
+}
+
+const TEAM_LABEL: Record<string, string> = {
+  sales: 'Sales',
+  finance: 'Money',
+  support: 'Customers',
+  bookings: 'Bookings',
+  marketing: 'Marketing',
+};
+
+/** Numbered or bulleted lines in a playbook's instructions are its steps. */
+const stepCount = (body: string) => (body.match(/^\s*(?:\d+[.)]|[-*•])\s+\S/gm) ?? []).length;
 
 type Feedback = { kind: 'ok' | 'error'; title: string; detail?: string } | null;
 
@@ -90,6 +119,9 @@ export const WorkflowsView: React.FC<WorkflowsViewProps> = ({
   onOpenOnboard,
   bottomDock,
   startCreating,
+  needsAccount,
+  onCreateAccount,
+  onUse,
 }) => {
   const [selectedProcId, setSelectedProcId] = useState<string | null>(procedures[0]?.id || null);
   const [isRunning, setIsRunning] = useState<string | null>(null);
@@ -101,8 +133,24 @@ export const WorkflowsView: React.FC<WorkflowsViewProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [filter, setFilter] = useState<'all' | 'mine'>('all');
+  // Someone without playbooks of their own starts on the templates.
+  const [filter, setFilter] = useState<'all' | 'mine' | 'templates'>(() =>
+    procedures.some((p) => !p.user_id || p.user_id === currentUserId) ? 'all' : 'templates'
+  );
   const [query, setQuery] = useState('');
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [templateSlug, setTemplateSlug] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    fetch('/api/playbook-templates', { headers: { Accept: 'application/json' } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => live && setTemplates((data?.templates ?? []) as Template[]))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (focusId) {
@@ -121,6 +169,10 @@ export const WorkflowsView: React.FC<WorkflowsViewProps> = ({
 
   const selectedProcedure =
     procedures.find((p) => p.id === selectedProcId) || visible[0] || null;
+  const shownTemplates = templates.filter(
+    (t) => !q || `${t.title} ${t.summary} ${t.team}`.toLowerCase().includes(q)
+  );
+  const selectedTemplate = templates.find((t) => t.slug === templateSlug) || shownTemplates[0] || null;
 
   const select = (id: string) => {
     setSelectedProcId(id);
@@ -136,6 +188,21 @@ export const WorkflowsView: React.FC<WorkflowsViewProps> = ({
     }
     return true;
   };
+  /** Running, improving and sharing need a real account (they use AI or
+   *  reach other people). */
+  const accountGuard = () => {
+    if (!guard()) return false;
+    if (needsAccount) {
+      onCreateAccount?.();
+      return false;
+    }
+    return true;
+  };
+
+  const handleUse = (what: { template: string } | { fork: string }) =>
+    runAction('use', async () => {
+      await onUse?.(what);
+    });
 
   const openCreate = () => {
     if (!guard()) return;
@@ -232,6 +299,8 @@ export const WorkflowsView: React.FC<WorkflowsViewProps> = ({
     });
 
   const handleDuplicate = (p: Procedure) => {
+    // A visitor's copy goes to a new guest office, not a blank form.
+    if (isGuest && onUse) return handleUse({ fork: p.id });
     if (!guard()) return;
     return runAction('fork', async () => {
       const data = await send(`/procedures/${p.id}/fork`, 'POST', { idempotency_key: newKey() });
@@ -243,6 +312,7 @@ export const WorkflowsView: React.FC<WorkflowsViewProps> = ({
   };
 
   const handleShare = (p: Procedure, visibility: Exclude<Visibility, 'private'>) =>
+    accountGuard() &&
     runAction('share', async () => {
       await send(`/procedures/${p.id}/publish`, 'POST', { visibility, idempotency_key: newKey() });
       await onProceduresChanged();
@@ -254,7 +324,7 @@ export const WorkflowsView: React.FC<WorkflowsViewProps> = ({
     });
 
   const handleRun = async (procId: string) => {
-    if (!guard()) return;
+    if (!accountGuard()) return;
     setIsRunning(procId);
     setFeedback(null);
     try {
@@ -273,6 +343,7 @@ export const WorkflowsView: React.FC<WorkflowsViewProps> = ({
   };
 
   const handleEvolve = async (procId: string) => {
+    if (!accountGuard()) return;
     setEvolvingId(procId);
     setFeedback(null);
     try {
@@ -397,6 +468,59 @@ export const WorkflowsView: React.FC<WorkflowsViewProps> = ({
     </form>
   );
 
+  const instructions = (body: string, check: string) => (
+    <>
+      <div className="space-y-2">
+        <span className="text-xs font-semibold text-neutral-300 uppercase tracking-wider">Instructions</span>
+        <div className="glass-card p-4 rounded-xl font-mono text-xs text-neutral-200 leading-relaxed whitespace-pre-wrap bg-black/40 border-white/5 select-text">
+          {body}
+        </div>
+      </div>
+      <div className="space-y-1.5">
+        <span className="text-xs font-semibold text-neutral-300 uppercase tracking-wider">How success is checked</span>
+        <div className="p-3 rounded-xl bg-white/[0.02] border border-white/5 text-xs text-neutral-300 flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+          <span>{check || 'No check defined yet.'}</span>
+        </div>
+      </div>
+    </>
+  );
+
+  /** A template: read it, then use it (a copy in your playbooks to make your own). */
+  const renderTemplate = (t: Template) => (
+    <div className="glass-panel p-6 space-y-5 border-white/10">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5 mb-2">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-[11px] text-neutral-300">
+              <BookOpen className="w-3 h-3" /> Template
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-[11px] text-neutral-400">
+              {TEAM_LABEL[t.team] ?? t.team}
+            </span>
+          </div>
+          <h2 className="text-lg font-bold text-white tracking-tight">{t.title}</h2>
+          <p className="text-xs text-neutral-300 mt-1 leading-relaxed">{t.summary}</p>
+        </div>
+        <button
+          onClick={() => handleUse({ template: t.slug })}
+          disabled={busyAction === 'use'}
+          className="flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-semibold bg-accent text-accent-fg hover:bg-accent/90 transition-all shadow-glow-white disabled:opacity-50 flex-shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>{busyAction === 'use' ? 'Adding…' : 'Use this playbook'}</span>
+        </button>
+      </div>
+      <p className="text-[11px] text-neutral-400 leading-relaxed">
+        {isGuest || needsAccount
+          ? 'It’s copied to your playbooks to change as you like; no email needed. Running it needs your account, and everything you set up comes with you.'
+          : 'It’s copied to your playbooks to change as you like. Your bots run your copy.'}
+      </p>
+      {feedbackBox}
+      {instructions(t.body, t.check_description)}
+    </div>
+  );
+
   const renderDetail = (p: Procedure) => {
     const mine = isMine(p);
     const vis = p.visibility ?? 'private';
@@ -498,20 +622,7 @@ export const WorkflowsView: React.FC<WorkflowsViewProps> = ({
 
         {feedbackBox}
 
-        <div className="space-y-2">
-          <span className="text-xs font-semibold text-neutral-300 uppercase tracking-wider">Instructions</span>
-          <div className="glass-card p-4 rounded-xl font-mono text-xs text-neutral-200 leading-relaxed whitespace-pre-wrap bg-black/40 border-white/5 select-text">
-            {p.body}
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <span className="text-xs font-semibold text-neutral-300 uppercase tracking-wider">How success is checked</span>
-          <div className="p-3 rounded-xl bg-white/[0.02] border border-white/5 text-xs text-neutral-300 flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-            <span>{p.check_description || 'No check defined yet.'}</span>
-          </div>
-        </div>
+        {instructions(p.body, p.check_description)}
       </div>
     );
   };
@@ -528,7 +639,7 @@ export const WorkflowsView: React.FC<WorkflowsViewProps> = ({
       <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 gap-5 p-4 sm:p-6 overflow-hidden">
         {/* Left Column: list */}
         <div className="col-span-12 md:col-span-5 h-full min-h-0 overflow-y-auto space-y-3 pr-1">
-          {procedures.length > 0 && (
+          {(procedures.length > 0 || templates.length > 0) && (
             <label className="flex items-center gap-2 h-9 px-3 rounded-xl bg-white/5 border border-white/10 focus-within:border-white/25">
               <Search className="w-3.5 h-3.5 text-neutral-500 flex-shrink-0" />
               <input
@@ -540,28 +651,78 @@ export const WorkflowsView: React.FC<WorkflowsViewProps> = ({
               />
             </label>
           )}
-          {procedures.length > 0 && (
+          {(procedures.length > 0 || templates.length > 0) && (
             <div className="flex items-center justify-between text-[11px] text-neutral-400">
-              <div className="inline-flex rounded-full bg-white/5 border border-white/10 p-0.5">
-                {(['all', 'mine'] as const).map((f) => (
-                  <button
-                    key={f}
-                    onClick={() => setFilter(f)}
-                    className={`px-2.5 py-0.5 rounded-full transition-colors ${
-                      filter === f ? 'bg-white/15 text-white' : 'hover:text-white'
-                    }`}
-                  >
-                    {f === 'all' ? 'All' : 'Mine'}
-                  </button>
-                ))}
+              <div className="inline-flex rounded-full bg-white/5 border border-white/10 p-0.5" role="tablist" aria-label="Show">
+                {(['all', 'mine', 'templates'] as const)
+                  .filter((f) => f === 'templates' ? templates.length > 0 : procedures.length > 0 || f === 'mine')
+                  .map((f) => (
+                    <button
+                      key={f}
+                      role="tab"
+                      aria-selected={filter === f}
+                      onClick={() => {
+                        setFilter(f);
+                        setEditor(null);
+                        setFeedback(null);
+                      }}
+                      className={`px-2.5 py-0.5 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
+                        filter === f ? 'bg-white/15 text-white' : 'hover:text-white'
+                      }`}
+                    >
+                      {f === 'all' ? 'All' : f === 'mine' ? 'Mine' : 'Templates'}
+                    </button>
+                  ))}
               </div>
               <span className="font-mono">
-                {visible.length} {visible.length === 1 ? 'playbook' : 'playbooks'}
+                {filter === 'templates'
+                  ? `${shownTemplates.length} ${shownTemplates.length === 1 ? 'template' : 'templates'}`
+                  : `${visible.length} ${visible.length === 1 ? 'playbook' : 'playbooks'}`}
               </span>
             </div>
           )}
 
-          {procedures.length === 0 ? (
+          {filter === 'templates' ? (
+            shownTemplates.map((t) => {
+              const isSelected = !editor && selectedTemplate?.slug === t.slug;
+              const steps = stepCount(t.body);
+              return (
+                <button
+                  type="button"
+                  key={t.slug}
+                  onClick={() => {
+                    setTemplateSlug(t.slug);
+                    setFeedback(null);
+                    setEditor(null);
+                  }}
+                  aria-current={isSelected ? 'true' : undefined}
+                  className={`w-full text-left glass-card p-4 space-y-3 cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
+                    isSelected
+                      ? 'border-white/30 bg-white/[0.08] shadow-glow-white'
+                      : 'hover:border-white/15 hover:bg-white/[0.03]'
+                  }`}
+                >
+                  <div className="flex items-start gap-3">
+                    <span className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 text-neutral-200 flex items-center justify-center flex-shrink-0">
+                      <BookOpen className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-sm font-semibold text-white tracking-tight truncate">{t.title}</h3>
+                      <p className="text-xs text-neutral-400 mt-0.5 line-clamp-2">{t.summary}</p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-neutral-300">
+                      {steps} {steps === 1 ? 'step' : 'steps'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-neutral-300">
+                      {TEAM_LABEL[t.team] ?? t.team}
+                    </span>
+                  </div>
+                </button>
+              );
+            })
+          ) : procedures.length === 0 ? (
             <div className="glass-card p-6 text-center space-y-3 text-neutral-400">
               <Layers className="w-8 h-8 mx-auto opacity-40 text-neutral-400" />
               <div className="text-xs font-semibold text-white">No playbooks yet</div>
@@ -581,14 +742,21 @@ export const WorkflowsView: React.FC<WorkflowsViewProps> = ({
                 >
                   Set up office
                 </button>
+                {templates.length > 0 && (
+                  <button
+                    onClick={() => setFilter('templates')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/10 text-white text-xs font-semibold hover:bg-white/15 transition-all active:scale-95"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" /> Browse templates
+                  </button>
+                )}
               </div>
             </div>
           ) : (
             visible.map((p) => {
               const isSelected = !editor && selectedProcedure?.id === p.id;
               const successRate = p.run_count > 0 ? Math.round((p.success_count / p.run_count) * 100) : null;
-              // Numbered or bulleted lines in the instructions are its steps.
-              const steps = (p.body.match(/^\s*(?:\d+[.)]|[-*•])\s+\S/gm) ?? []).length;
+              const steps = stepCount(p.body);
               return (
                 <button
                   type="button"
@@ -643,7 +811,10 @@ export const WorkflowsView: React.FC<WorkflowsViewProps> = ({
               );
             })
           )}
-          {procedures.length > 0 && visible.length === 0 && (
+          {filter === 'templates' && shownTemplates.length === 0 && (
+            <p className="text-[11px] text-neutral-500 text-center py-6">No template matches “{query.trim()}”.</p>
+          )}
+          {filter !== 'templates' && procedures.length > 0 && visible.length === 0 && (
             <p className="text-[11px] text-neutral-500 text-center py-6">
               {q ? `No playbook matches “${query.trim()}”.` : 'You have not written a playbook yet.'}
             </p>
@@ -654,6 +825,8 @@ export const WorkflowsView: React.FC<WorkflowsViewProps> = ({
         <div className="col-span-12 md:col-span-7 h-full min-h-0 overflow-y-auto space-y-4">
           {editor
             ? editorPanel
+            : filter === 'templates'
+            ? selectedTemplate && renderTemplate(selectedTemplate)
             : selectedProcedure
             ? renderDetail(selectedProcedure)
             : procedures.length === 0
