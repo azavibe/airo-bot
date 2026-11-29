@@ -338,9 +338,10 @@ fn valid_email(text: &str) -> Option<String> {
     .then_some(e)
 }
 
-/// What Airo knows without an office of its own: the starter facts.
+/// What Airo knows without an office of its own: the starter facts. The
+/// file lives in `src/` because the image build only sees `src/`.
 fn builtin_facts() -> &'static str {
-    let doc = include_str!("../docs/front-desk-facts.md");
+    let doc = include_str!("front_desk_facts.md");
     doc.split_once("\n---\n")
         .map_or(doc, |(_, facts)| facts)
         .trim()

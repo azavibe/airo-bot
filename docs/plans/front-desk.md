@@ -178,7 +178,7 @@ Build it like `whatsapp::answer` does, with these rules:
   name and an email or phone number to be contacted.
 
 The facts Airo may state come from the HQ office's profile and documents,
-which the owner edits in the app. Add `docs/front-desk-facts.md`: a starter
+which the owner edits in the app. Add `src/front_desk_facts.md`: a starter
 text the owner can paste as an HQ office document. Write it only from
 `README.md` and `CHANGELOG.md`, with no prices unless the README states them.
 
@@ -387,7 +387,7 @@ message cost an AI call.
 - **Leads.** An email typed at the person step becomes a contact (source
   `website`) in the front desk office, with a note in its office chat.
 - **On by default.** Without a chosen office, Airo answers from the starter
-  facts in `docs/front-desk-facts.md`; the admin can still switch it off.
+  facts in `src/front_desk_facts.md`; the admin can still switch it off.
 - **Airo's face.** Before the first answer, the middle of the page is
   Airo's face with the greeting and the first replies. After that the face
   sits in the header. It blinks, looks at the message bar while someone
