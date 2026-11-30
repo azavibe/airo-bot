@@ -68,3 +68,6 @@ backups/
 # wrangler
 .wrangler/
 .dev.vars
+
+# The server update log (deploy/update.sh)
+update.log

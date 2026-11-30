@@ -28,8 +28,8 @@ services:
       - airobot
 
   app:
-    # AIROBOT_VERSION pins a release (e.g. 0.8.0) so an update or a rollback
-    # is a one-line change; "latest" follows the newest release.
+    # "latest" (the default) follows the newest release, pulled by update.sh;
+    # AIROBOT_VERSION=0.8.3 in .env stays on one, e.g. to go back.
     image: ghcr.io/azavibe/airobot:${AIROBOT_VERSION:-latest}
     restart: unless-stopped
     stop_grace_period: 45s

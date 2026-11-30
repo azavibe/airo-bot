@@ -69,9 +69,10 @@ echo "Open: SSH ($(printf '%s\n' 22 $ssh_ports | sort -u | tr '\n' ' ')), 80, 44
 say "4/6  Airobot's files in $DIR"
 mkdir -p "$DIR"
 cd "$DIR"
-for f in docker-compose.yml Caddyfile env.example README.md; do
+for f in docker-compose.yml Caddyfile env.example README.md update.sh; do
 	curl -fsSL "$FILES/$f" -o "$f"
 done
+chmod +x update.sh
 
 say "5/6  Settings"
 if [ -f .env ]; then
@@ -171,6 +172,9 @@ if [ -z "${ready:-}" ]; then
 	fail "Airobot didn't start; the lines above say why. Fix $DIR/.env and run this script again."
 fi
 
+# New releases, every night, with a database backup before each one.
+./update.sh --nightly >/dev/null
+
 say "Airobot is running."
 cat <<EOF
 
@@ -181,7 +185,9 @@ cat <<EOF
     - Change the root password:  passwd
     - Log in with an SSH key, then turn off password login
       (PasswordAuthentication no in /etc/ssh/sshd_config, then systemctl restart ssh).
-    - Nightly backups and updates: see $DIR/README.md.
+    - Airobot updates itself every night at 03:15 (server time), after
+      backing up the database to $DIR/backups. To update right away:
+      $DIR/update.sh
 
   Logs: cd $DIR && docker compose logs -f app
 EOF

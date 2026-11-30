@@ -164,8 +164,9 @@ step 1; don't leave password login on.
 
 ## Releases
 
-Maintainers release by pushing a tag, `v<version>` (see `CHANGELOG.md`); GitHub
-Actions then builds and publishes the image. If `docker compose pull` says
+Maintainers release by publishing a GitHub release (or pushing a tag) named
+for the version, like `v0.9.0` (`v.0.9.0` and `0.9.0` work too; see
+`CHANGELOG.md`); GitHub Actions then builds and publishes the image. If `docker compose pull` says
 `denied` or `not found`, either no release has been published yet, or the
 package is private: make it public in GitHub (the repository's Packages →
 `airobot` → Package settings), or run `docker login ghcr.io` on the server
@@ -195,24 +196,32 @@ the key is set up once:
    - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password;
    - `AIROBOT_UPDATER_PUBKEY`: the contents of `airobot-updates.key.pub`.
 
-From the next release on, the build signs each installer and publishes
-`latest.json`, which installed apps read. Install that release by hand once;
-it and every later version update themselves. Without the secrets, releases
-still build, and the app offers the download in the browser instead.
+This is for you, once: people who download the app do nothing. From the next
+release on, the build signs each installer and publishes `latest.json`,
+which installed apps read. Install that release by hand once; it and every
+later version update themselves. Without the secrets, releases still build,
+and the app offers the download in the browser instead.
 
 ## Updating
 
+Nothing to do for a release: keep `AIROBOT_VERSION=latest` in `.env`, and the
+server follows the newest one. Turn on the nightly update once:
+
 ```sh
-cd airo-bot/deploy
-nano .env                    # AIROBOT_VERSION=<the new version>  (or leave "latest")
-docker compose pull
-docker compose up -d
+cd airo-bot/deploy           # /opt/airobot after install.sh, which turns it on itself
+./update.sh --nightly
 ```
 
-The database is updated automatically when the new version starts. To go back,
-set the previous `AIROBOT_VERSION` and run the same two commands. A version
-that changed the database can't read it in reverse, so after an update that
-did, go back by restoring the backup taken before it.
+Every night at 03:15 (server time) `update.sh` refreshes these deploy files,
+pulls the newest image and, only when there is a new one, backs up the
+database to `backups/` (kept 14 days) and restarts on it. It writes what it
+did to `update.log`. Run `./update.sh` to update right away.
+
+The database is updated automatically when the new version starts. To go
+back, set the previous version in `.env` (`AIROBOT_VERSION=0.8.3`) and run
+`docker compose up -d`; while it's pinned, updates wait. A version that
+changed the database can't read it in reverse, so after an update that did,
+go back by restoring the backup `update.sh` took before it.
 
 ## Backups
 
@@ -223,11 +232,12 @@ mkdir -p ~/backups
 docker compose exec -T postgres pg_dump -U airobot_user airobot | gzip > ~/backups/airobot-$(date +%F).sql.gz
 ```
 
-To run it every night and keep two weeks, add this with `crontab -e` (adjust the
-path to where you cloned it):
+`update.sh` takes one before every update (in `backups/`, kept 14 days). For a
+backup every night as well, add this with `crontab -e` (adjust the path to where
+the deploy files are):
 
 ```cron
-15 3 * * * cd /root/airo-bot/deploy && docker compose exec -T postgres pg_dump -U airobot_user airobot | gzip > /root/backups/airobot-$(date +\%F).sql.gz && find /root/backups -name 'airobot-*.sql.gz' -mtime +14 -delete
+45 2 * * * cd /root/airo-bot/deploy && mkdir -p backups && docker compose exec -T postgres pg_dump -U airobot_user airobot | gzip > backups/airobot-$(date +\%F).sql.gz && find backups -name 'airobot-*.sql.gz' -mtime +14 -delete
 ```
 
 Copy the backups off the server too (your provider's backup option, or `rsync`

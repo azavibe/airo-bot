@@ -41,7 +41,7 @@ on:
         required: false
         default: "https://airo-bot.com"
   push:
-    tags: ["v*"]
+    tags: ["v*", "V*", "[0-9]*"]
   release:
     types: [published]
 
@@ -90,6 +90,7 @@ jobs:
       # stamped into the app's files here (on the runner only), so the
       # installers carry it and go to that release, whatever the files say.
       - name: Set the version from the release
+        id: version
         shell: bash
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
@@ -103,18 +104,21 @@ jobs:
             push) want="$GITHUB_REF_NAME" ;;
             *) want="${INPUT_RELEASE:-v$files}" ;;
           esac
-          version="${want#v}"
+          # v0.9.0, v.0.9.0, V0.9.0 and 0.9.0 are all version 0.9.0; the
+          # installers go to the release as it is named.
+          version=$(printf '%s' "$want" | sed -E 's/^[vV]?\.?//')
           if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
             echo "::error::\"$want\" is not a version. Name the release like v1.2.3."
             exit 1
           fi
+          echo "tag=$want" >> "$GITHUB_OUTPUT"
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ]; then
             # By hand from a side branch: never add to a release whose tag
             # is on another commit.
             git fetch --quiet --tags origin
-            if tagged=$(git rev-parse --verify --quiet "refs/tags/v$version^{commit}"); then
+            if tagged=$(git rev-parse --verify --quiet "refs/tags/$want^{commit}"); then
               if [ "$tagged" != "$(git rev-parse HEAD)" ]; then
-                echo "::error::Release v$version already exists on another commit ($tagged). Run this on $DEFAULT_BRANCH."
+                echo "::error::Release $want already exists on another commit ($tagged). Run this on $DEFAULT_BRANCH."
                 exit 1
               fi
             fi
@@ -146,10 +150,10 @@ jobs:
             if (j.packages && j.packages[""]) j.packages[""].version = v;
             fs.writeFileSync(pl, JSON.stringify(j, null, 2) + "\n");
           ' "$version"
-          echo "Building installers for v$version and attaching them to release v$version"
-          tagged=$(git rev-parse --verify --quiet "refs/tags/v$version^{commit}" || true)
+          echo "Building installers for $version and attaching them to release $want"
+          tagged=$(git rev-parse --verify --quiet "refs/tags/$want^{commit}" || true)
           if [ -n "$tagged" ] && [ "$tagged" != "$(git rev-parse HEAD)" ]; then
-            echo "::warning::Tag v$version points at ${tagged:0:7}; the installers are built from $(git rev-parse --short HEAD), what the release targets."
+            echo "::warning::Tag $want points at ${tagged:0:7}; the installers are built from $(git rev-parse --short HEAD), what the release targets."
           fi
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -260,7 +264,8 @@ jobs:
           uploadUpdaterJson: false
           tauriScript: npx --yes @tauri-apps/cli@2.12.4
           args: ${{ matrix.args }}
-          tagName: v__VERSION__
+          # The release as it is named (v.0.9.0 too), so the files go to it.
+          tagName: ${{ steps.version.outputs.tag }}
           releaseName: Airobot v__VERSION__
           releaseBody: |
             Airobot on your own computer: no website, account or credits needed. Your office runs privately on this computer (with its own built-in database), and your bots answer chats and do tasks with the AI you already have: Claude Code (Claude Pro/Max), Codex (ChatGPT plans), OpenCode, Gemini CLI, or a free local Ollama model. Pick it in Connect Devices → AI on this computer. Airobot Cloud is optional (tray menu → Switch to Airobot Cloud).
@@ -301,12 +306,13 @@ jobs:
             push) want="$GITHUB_REF_NAME" ;;
             *) want="${INPUT_RELEASE:-v$files}" ;;
           esac
-          tag="v${want#v}"
+          tag="$want"
+          version=$(printf '%s' "$want" | sed -E 's/^[vV]?\.?//')
           mkdir -p "$RUNNER_TEMP/sigs"
           if ! gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.sig' --dir "$RUNNER_TEMP/sigs"; then
             echo "::notice::No signed update files on $tag, so no latest.json: in-app updates stay off until the signing secrets are added."
             exit 0
           fi
-          node scripts/updater-manifest.mjs "$RUNNER_TEMP/sigs" "$GITHUB_REPOSITORY" "$tag" > "$RUNNER_TEMP/latest.json"
+          node scripts/updater-manifest.mjs "$RUNNER_TEMP/sigs" "$GITHUB_REPOSITORY" "$tag" "$version" > "$RUNNER_TEMP/latest.json"
           cat "$RUNNER_TEMP/latest.json"
           gh release upload "$tag" "$RUNNER_TEMP/latest.json" --repo "$GITHUB_REPOSITORY" --clobber
