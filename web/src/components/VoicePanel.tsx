@@ -44,10 +44,6 @@ const voiceSnapshot = () => {
   return snapshotCounter;
 };
 
-const mmss = (ms: number) => {
-  const s = Math.max(0, Math.round(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
 
 const Segmented = <T extends string>({
   value,
@@ -83,8 +79,7 @@ const ModelRow: React.FC<{
   kind: 'stt' | 'tts';
   selected?: boolean;
   onSelect?: () => void;
-  now: number;
-}> = ({ id, name, detail, kind, selected, onSelect, now }) => {
+}> = ({ id, name, detail, kind, selected, onSelect }) => {
   useVoiceTick();
   const [downloaded, setDownloaded] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -131,33 +126,22 @@ const ModelRow: React.FC<{
           <div className="text-[10.5px] text-neutral-500 truncate">{detail}</div>
         </div>
         <div className="flex items-center gap-1.5 flex-shrink-0 text-[10.5px]">
-          {loadedInfo ? (
-            <span className="flex items-center gap-1 text-emerald-400" title="Held in memory">
-              <Cpu className="w-3 h-3" />
-              {loadedInfo.unloadAt ? `Unloads in ${mmss(loadedInfo.unloadAt - now)}` : 'Loaded'}
-            </span>
-          ) : downloaded ? (
-            <span className="text-neutral-400">Downloaded</span>
-          ) : null}
           {busy ? (
-            <span className="flex items-center gap-1 text-neutral-300 w-[92px]">
+            <span className="flex items-center gap-1 text-neutral-300 w-[92px]" role="status">
               <Loader2 className="w-3 h-3 animate-spin" />
-              {progress ? `${Math.round(progress.fraction * 100)}%` : 'Loading…'}
+              {progress ? `Downloading ${Math.round(progress.fraction * 100)}%` : 'Starting…'}
             </span>
-          ) : loadedInfo ? (
-            <button onClick={() => voice.unload(id)} className="manage-btn border border-white/10" title="Free the memory now">
-              Unload
-            </button>
-          ) : downloaded ? (
-            <button onClick={download} className="manage-btn border border-white/10" title="Load into memory now">
-              Load
-            </button>
+          ) : downloaded || loadedInfo ? (
+            // Downloaded means ready: it loads itself the first time it is used.
+            <span className="flex items-center gap-1 text-emerald-400" title="Downloaded to this device; no need to download it again">
+              <Check className="w-3 h-3" /> Ready
+            </span>
           ) : (
             <button onClick={download} className="manage-btn border border-white/10">
               <Download className="w-3 h-3" /> Download
             </button>
           )}
-          {downloaded && !busy && (
+          {(downloaded || loadedInfo) && !busy && (
             <button
               onClick={async () => {
                 await deleteModel(id);
@@ -184,7 +168,6 @@ const ModelRow: React.FC<{
 
 export const VoicePanel: React.FC<VoicePanelProps> = ({ settings, onChange }) => {
   useVoiceTick();
-  const [now, setNow] = useState(Date.now());
   const [keyDraft, setKeyDraft] = useState('');
   const [hasKey, setHasKey] = useState(() => !!groqKey.get());
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => systemVoices());
@@ -192,12 +175,6 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({ settings, onChange }) =>
   const [testError, setTestError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const browserStt = typeof window !== 'undefined' && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
-
-  // Countdown for "Unloads in m:ss".
-  useEffect(() => {
-    const t = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(t);
-  }, []);
 
   // OS voices load asynchronously in most browsers.
   useEffect(() => {
@@ -265,7 +242,6 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({ settings, onChange }) =>
                   kind="stt"
                   selected={settings.localModel === m.id}
                   onSelect={() => set('localModel', m.id)}
-                  now={now}
                 />
               ))}
             </div>
@@ -340,26 +316,6 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({ settings, onChange }) =>
         )}
       </section>
 
-      {/* Memory */}
-      <section className="space-y-1.5">
-        <h3 className="text-xs font-semibold text-white">Keep models in memory</h3>
-        <p className="text-[11px] text-neutral-400">
-          A loaded model answers instantly but holds memory. After this long without use it is released.
-        </p>
-        <select
-          value={settings.keepAliveSec}
-          onChange={(e) => set('keepAliveSec', Number(e.target.value))}
-          aria-label="Keep models in memory"
-          className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white text-xs outline-none focus:border-white/30"
-        >
-          {KEEP_ALIVE_OPTIONS.map((o) => (
-            <option key={o.sec} value={o.sec} className="bg-surface">
-              {o.label}
-            </option>
-          ))}
-        </select>
-      </section>
-
       {/* Speak back */}
       <section className="space-y-2.5">
         <h3 className="text-xs font-semibold text-white">Speak replies</h3>
@@ -370,7 +326,7 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({ settings, onChange }) =>
             { id: 'off', label: 'Off' },
             { id: 'system', label: 'System voice' },
             { id: 'voca', label: 'Light voice' },
-            { id: 'kokoro', label: 'Local neural voice' },
+            { id: 'kokoro', label: 'Natural voice' },
           ]}
         />
         {settings.tts === 'system' && (
@@ -398,7 +354,6 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({ settings, onChange }) =>
               name="tiny-voca"
               detail={`≈${VOCA_MODEL.approxMb} MB · English only · small and quick, runs on this device`}
               kind="tts"
-              now={now}
             />
             <select
               value={settings.vocaVoice || 'M2'}
@@ -421,7 +376,6 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({ settings, onChange }) =>
               name="Kokoro 82M"
               detail={`≈${KOKORO_MODEL.approxMb} MB · English · natural voice, runs on this device`}
               kind="tts"
-              now={now}
             />
             <select
               value={settings.kokoroVoice}
@@ -526,6 +480,26 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({ settings, onChange }) =>
             ))}
           </ul>
         )}
+      </section>
+
+      {/* Memory: how long a model stays loaded after it was used. */}
+      <section className="grid grid-cols-2 gap-3 items-center">
+        <div className="min-w-0">
+          <h3 className="text-xs font-semibold text-white">Unload model</h3>
+          <p className="text-[10.5px] text-neutral-500">A loaded model answers instantly but uses memory.</p>
+        </div>
+        <select
+          value={settings.keepAliveSec}
+          onChange={(e) => set('keepAliveSec', Number(e.target.value))}
+          aria-label="Unload model"
+          className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white text-xs outline-none focus:border-white/30"
+        >
+          {KEEP_ALIVE_OPTIONS.map((o) => (
+            <option key={o.sec} value={o.sec} className="bg-surface">
+              {o.label}
+            </option>
+          ))}
+        </select>
       </section>
     </div>
   );

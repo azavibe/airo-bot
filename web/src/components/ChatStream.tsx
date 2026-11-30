@@ -8,6 +8,7 @@ import { AppRecordCard } from './AppRecordCard';
 import { formatCredits, roomName } from '../utils/format';
 import { Markdown, questionsIn } from '../utils/markdown';
 import { BotAvatar } from './BotAvatar';
+import { ReplyActions } from './ReplyActions';
 import { RowMenu, RowMenuItem, useContextMenu } from './RowMenu';
 import { useT } from '../i18n';
 
@@ -397,7 +398,6 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
 
               return (
                 <div key={note.id} className={`group relative ${gap}`} onContextMenu={(e) => onNoteContext(e, note)}>
-                  {noteMenu(note, 'left')}
                   {!sameSpeaker && (
                     <div className="flex items-center gap-2 text-[12px] mb-1">
                       <span className="font-semibold text-neutral-100">{name}</span>
@@ -467,6 +467,27 @@ ${a}`)
                       })}
                     </div>
                   )}
+                  {/* Under the end of a reply (a bot's run of messages is one
+                      reply): copy, read aloud, and a menu with feedback. */}
+                  {(() => {
+                    const next = notes[i + 1];
+                    const runContinues =
+                      !!next && (next.author_kind === 'agent' || !next.author_user_id) && next.author_name === note.author_name;
+                    return runContinues ? null : (
+                      <ReplyActions
+                        noteId={note.id}
+                        text={note.body}
+                        botName={name}
+                        onDelete={onDeleteNote ? () => onDeleteNote(note) : undefined}
+                        // The newest reply always shows them; older ones on hover.
+                        className={
+                          i === notes.length - 1
+                            ? ''
+                            : '[@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity'
+                        }
+                      />
+                    );
+                  })()}
                 </div>
               );
             })
