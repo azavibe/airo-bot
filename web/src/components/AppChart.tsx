@@ -122,7 +122,7 @@ export const AppChart: React.FC<{ view: ChartView; records: OfficeRecord[] }> = 
   const shown = hover !== null ? points[hover] : null;
 
   return (
-    <div className="glass-card p-4 space-y-2">
+    <div className="app-card p-4 space-y-2">
       <div className="flex items-baseline justify-between gap-3">
         <div className="min-w-0">
           <div className="text-sm font-semibold text-white truncate">{view.title}</div>

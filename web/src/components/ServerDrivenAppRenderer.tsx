@@ -285,7 +285,7 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
                   : matchingRecords.length;
 
               return (
-                <div key={m.id} className="glass-card p-4 space-y-1">
+                <div key={m.id} className="app-card p-4 space-y-1">
                   <span className="text-xs text-neutral-400 font-medium">{m.label}</span>
                   <div className="text-2xl font-bold text-white tracking-tight">
                     {m.aggregation === 'sum' ? `$${count.toLocaleString()}` : count}
@@ -467,7 +467,7 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
               </div>
             )}
             {records.map((r) => (
-              <div key={r.id} className="glass-card overflow-hidden group/media flex flex-col justify-between">
+              <div key={r.id} className="app-card overflow-hidden group/media flex flex-col justify-between">
                 <div className="relative aspect-video bg-neutral-900 border-b border-white/10 flex items-center justify-center overflow-hidden">
                   <Video className="w-8 h-8 text-neutral-600 group-hover/media:scale-110 transition-transform" />
                   <div className="absolute top-2 right-2 bg-black/60 backdrop-blur-md px-2 py-0.5 rounded text-[10px] font-mono text-purple-300 border border-purple-500/20">

@@ -69,7 +69,7 @@ const Card: React.FC<{
       e.dataTransfer.setData('text/plain', r.id);
       e.dataTransfer.effectAllowed = 'move';
     }}
-    className="glass-card p-3 space-y-1.5 cursor-grab active:cursor-grabbing hover:border-white/20 transition-colors"
+    className="app-card p-3 space-y-1.5 cursor-grab active:cursor-grabbing"
   >
     <div className="text-[13px] font-medium text-white leading-snug">{titleOf(r)}</div>
     {(cardFields ?? ['phone', 'estimated_value', 'last_agent_note'])
@@ -221,8 +221,8 @@ export const KanbanBoard: React.FC<Props> = ({
       <div
         key={c}
         {...dropOn(c)}
-        className={`flex flex-col rounded-2xl p-3 transition-colors ${
-          over === c ? 'bg-white/[0.07] ring-1 ring-white/20' : 'bg-white/[0.025]'
+        className={`app-lane flex flex-col p-3 transition-colors ${
+          over === c ? 'ring-2 ring-white/30' : ''
         } ${paged ? 'w-full flex-shrink-0 snap-start' : 'w-[280px] flex-shrink-0'}`}
       >
         <div className="flex items-center justify-between px-1 mb-2">
