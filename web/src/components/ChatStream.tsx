@@ -94,6 +94,8 @@ interface ChatStreamProps {
   onSend?: (text: string) => Promise<void>;
   /** Deletes one message (after the person confirms). */
   onDeleteNote?: (note: Note) => void;
+  /** Files dropped on the chat (they go with the next message). */
+  onDropFiles?: (files: File[]) => void;
   /** The office this room belongs to is stopped (its bots start no work). */
   paused?: boolean;
   /** Runs or stops the office's bots. */
@@ -128,6 +130,7 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
   onOpenRecord,
   onSend,
   onDeleteNote,
+  onDropFiles,
   paused = false,
   onToggleRun,
   spend,
@@ -162,6 +165,9 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
       : soleBot?.name ?? roomName(thread.title)
     : t('Chat');
   const contextMenu = useContextMenu();
+  // Files dragged over the chat: a drop zone, as in other chat apps.
+  const [dropping, setDropping] = useState(false);
+  const carriesFiles = (e: React.DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
   const noteItems = (note: Note): RowMenuItem[] => [
     {
       label: t('Copy message'),
@@ -251,8 +257,40 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
   );
 
   return (
-    <div className="w-full h-full flex flex-col justify-between relative overflow-hidden select-none">
+    <div
+      className="w-full h-full flex flex-col justify-between relative overflow-hidden select-none"
+      onDragEnter={(e) => {
+        if (onDropFiles && carriesFiles(e)) {
+          e.preventDefault();
+          setDropping(true);
+        }
+      }}
+      onDragOver={(e) => {
+        if (onDropFiles && carriesFiles(e)) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
+      }}
+      onDrop={(e) => {
+        if (!onDropFiles || !carriesFiles(e)) return;
+        e.preventDefault();
+        setDropping(false);
+        onDropFiles(Array.from(e.dataTransfer.files));
+      }}
+    >
       {contextMenu.menu}
+      {dropping && (
+        <div
+          role="status"
+          className="absolute inset-2 z-40 rounded-2xl border-2 border-dashed border-white/40 bg-black/60 backdrop-blur-sm flex flex-col items-center justify-center gap-1 pointer-events-none"
+        >
+          <div className="text-sm font-semibold text-white">{t('Drop files to add them')}</div>
+          <div className="text-xs text-neutral-300">{t('PDF, Word, text, CSV or HTML. Your bots can read them.')}</div>
+        </div>
+      )}
       {/* Room header: the room, and who answers here with which AI */}
       <div className="panel-header justify-between gap-2 sm:gap-3 px-4 sm:px-5 border-b border-white/[0.08]">
         <div className="flex items-center gap-2 min-w-0 flex-shrink-0 max-w-[45%]">

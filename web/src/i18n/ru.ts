@@ -493,7 +493,15 @@ const words: Dictionary = {
   "Drag onto the other panel, or click, to swap places": "Перетащите на другую панель или нажмите, чтобы поменять местами",
   "Hide {name}": "Скрыть {name}",
   "Show {name}": "Показать {name}",
-  "Swap the chat and the apps": "Поменять местами чат и приложения"
+  "Swap the chat and the apps": "Поменять местами чат и приложения",
+  "Attached files": "Прикреплённые файлы",
+  "Attached: {files}": "Прикреплено: {files}",
+  "Drop files to add them": "Отпустите файлы, чтобы добавить их",
+  "I attached {files}. Please read what I added and tell me what is in it.": "Я прикрепил {files}. Прочитайте добавленное и скажите, что в нём.",
+  "PDF, Word, text, CSV or HTML. Your bots can read them.": "PDF, Word, текст, CSV или HTML. Ваши боты смогут их прочитать.",
+  "Remove {name}": "Убрать {name}",
+  "Set up your office first.": "Сначала настройте свой офис.",
+  "Up to {n} files go with one message.": "К одному сообщению — до {n} файлов."
 };
 
 export default words;

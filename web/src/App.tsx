@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { ChatAppsSplit } from './components/ChatAppsSplit';
+import { MAX_ATTACHMENTS, addDocument, whyNotReadable } from './utils/files';
 import { ChatStream } from './components/ChatStream';
 import { AppsPanel } from './components/AppsPanel';
 import { AuthModal } from './components/AuthModal';
@@ -911,6 +912,23 @@ export const App: React.FC = () => {
     }
   };
 
+  // Files dropped on the chat (or pasted), waiting for the next message.
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const addFiles = (files: File[]) => {
+    const keep: File[] = [];
+    for (const file of files) {
+      const why = whyNotReadable(file);
+      if (why) showError(why);
+      else keep.push(file);
+    }
+    if (keep.length === 0) return;
+    setPendingFiles((prev) => {
+      const next = [...prev, ...keep];
+      if (next.length > MAX_ATTACHMENTS) showError(tr('Up to {n} files go with one message.', { n: MAX_ATTACHMENTS }));
+      return next.slice(0, MAX_ATTACHMENTS);
+    });
+  };
+
   const handleSendMessage = async (text: string) => {
     if (isGuest || (isTrial && showDesk)) {
       // Airo answers when the front desk is open; otherwise (or over a
@@ -931,12 +949,34 @@ export const App: React.FC = () => {
       throw new Error('no room');
     }
     if (activeTab !== 'chat') handleTabChange('chat');
+    // Files dropped on the chat go to the office's documents first (its bots
+    // can then read them), and the message says what was attached.
+    let outgoing = text;
+    if (pendingFiles.length > 0) {
+      const office = officeOfThread(activeThreadId) ?? offices.find((o) => o.primary);
+      if (!office) {
+        showError(tr('Set up your office first.'));
+        throw new Error('no office');
+      }
+      const titles: string[] = [];
+      try {
+        for (const file of pendingFiles) titles.push(await addDocument(office.id, file));
+      } catch (e) {
+        showError(e instanceof Error ? e.message : tr('That did not work. Please try again.'));
+        throw new Error('upload failed');
+      }
+      const files = titles.join(', ');
+      outgoing = text
+        ? `${text}\n\n${tr('Attached: {files}', { files })}`
+        : tr('I attached {files}. Please read what I added and tell me what is in it.', { files });
+      setPendingFiles([]);
+    }
     let res: Response;
     try {
       res = await fetch(`/threads/${activeThreadId}/notes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ body: text, kind: 'status' }),
+        body: JSON.stringify({ body: outgoing, kind: 'status' }),
       });
     } catch {
       showError('Message not sent. Check your connection and try again.');
@@ -1493,6 +1533,9 @@ export const App: React.FC = () => {
   const dockElement = (
     <BottomDock
       focusSignal={deskAsks ? desk.messages.length : 0}
+      attachments={pendingFiles.map((f) => f.name)}
+      onRemoveAttachment={(i) => setPendingFiles((prev) => prev.filter((_, n) => n !== i))}
+      onPasteFiles={isGuest ? undefined : addFiles}
       onChangeTab={handleTabChange}
       onToggleSidebarMobile={() => setIsMobileSidebarOpen(!isMobileSidebarOpen)}
       pendingApprovalsCount={pendingApprovalsCount}
@@ -1714,6 +1757,7 @@ export const App: React.FC = () => {
                   onOpenRecord={(slug) => handleSelectApp(slug, true)}
                   onSend={isGuest ? undefined : handleSendMessage}
                   onDeleteNote={isGuest ? undefined : (note) => setDialog({ kind: 'deleteNote', note })}
+                  onDropFiles={isGuest ? undefined : addFiles}
                   paused={!!activeOffice?.paused}
                   onToggleRun={isGuest || !activeOffice ? undefined : () => toggleRun(activeOffice)}
                   spend={

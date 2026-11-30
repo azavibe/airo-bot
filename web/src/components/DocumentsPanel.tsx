@@ -1,14 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FileText, Globe, Loader2, Search, Trash2, Type, Pencil, RefreshCw, Archive, ArchiveRestore, HardDrive, FolderOpen } from 'lucide-react';
 import { OfficeDocument } from '../types';
+import { ACCEPT, MAX_FILE_BYTES, fingerprint, toBase64 } from '../utils/files';
 
 // What an office's bots answer from: files (PDF, Word, text), pasted text
 // such as an FAQ, and pages of the business's website. Each is split into
 // passages; a bot is shown the ones that match its conversation and names
 // the document it used. Changes are saved at once.
 
-const ACCEPT = '.pdf,.docx,.txt,.md,.markdown,.csv,.tsv,.html,.htm';
-const MAX_FILE_BYTES = 8 * 1024 * 1024;
 
 const call = async (url: string, method = 'GET', body?: unknown): Promise<any> => {
   let res: Response;
@@ -25,29 +24,6 @@ const call = async (url: string, method = 'GET', body?: unknown): Promise<any> =
   if (res.status === 413) throw new Error('That file is too big. Files are at most 8 MB.');
   if (!res.ok) throw new Error(data?.error || 'That did not work. Please try again.');
   return data;
-};
-
-const toBase64 = (buf: ArrayBuffer): string => {
-  const bytes = new Uint8Array(buf);
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  }
-  return btoa(binary);
-};
-
-/** A short, printable fingerprint of what is being added, so a double
- *  click or a retry adds it once (idempotency keys are at most 128
- *  printable characters). */
-const fingerprint = (...parts: (string | number)[]): string => {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x01000193;
-  for (const ch of parts.join('\u0000')) {
-    const c = ch.codePointAt(0) ?? 0;
-    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
-    h2 = Math.imul(h2 + c, 0x5bd1e995) >>> 0;
-  }
-  return `${h1.toString(16)}${h2.toString(16)}`;
 };
 
 /** A search snippet with its matched words (between [[ and ]]) marked. */

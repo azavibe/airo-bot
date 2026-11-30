@@ -18,6 +18,8 @@ import {
   Brain,
   FileText,
   PanelLeft,
+  Paperclip,
+  X,
 } from 'lucide-react';
 import { useT } from '../i18n';
 
@@ -102,6 +104,11 @@ interface BottomDockProps {
   composerText?: string;
   /** Changing it to a new non-zero value focuses the message bar. */
   focusSignal?: number;
+  /** Names of the files waiting to go with the next message. */
+  attachments?: string[];
+  onRemoveAttachment?: (index: number) => void;
+  /** Files pasted into the message bar. */
+  onPasteFiles?: (files: File[]) => void;
   onComposerChange?: (text: string) => void;
   activeAgentPlan?: AgentTaskPlan | null;
   voiceSettings?: VoiceSettings;
@@ -136,6 +143,9 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   onSendMessage,
   composerText = '',
   focusSignal = 0,
+  attachments = [],
+  onRemoveAttachment,
+  onPasteFiles,
   onComposerChange,
   activeAgentPlan,
   voiceSettings,
@@ -321,7 +331,8 @@ export const BottomDock: React.FC<BottomDockProps> = ({
 
   /** Sends `text` as the message (what is typed, or what was just dictated). */
   const submitText = async (text: string) => {
-    if (!text.trim() || isSending || !onSendMessage) return;
+    // Files alone can be sent: the message then just says they're attached.
+    if ((!text.trim() && attachments.length === 0) || isSending || !onSendMessage) return;
 
     const msg = text.trim();
     // Sending ends dictation, so later words don't land in the next message.
@@ -528,6 +539,27 @@ export const BottomDock: React.FC<BottomDockProps> = ({
       )}
 
       <SpeakingBar />
+      {attachments.length > 0 && (
+        <div className="absolute -top-10 left-2 right-2 flex flex-wrap gap-1.5 z-30" role="group" aria-label={t('Attached files')}>
+          {attachments.map((name, i) => (
+            <span
+              key={`${name}:${i}`}
+              className="inline-flex items-center gap-1.5 max-w-[14rem] pl-2.5 pr-1 py-1 rounded-full glass-panel border border-white/15 text-[11.5px] text-neutral-200"
+            >
+              <Paperclip className="w-3 h-3 flex-shrink-0 text-neutral-400" aria-hidden="true" />
+              <span className="truncate">{name}</span>
+              <button
+                type="button"
+                onClick={() => onRemoveAttachment?.(i)}
+                aria-label={t('Remove {name}', { name })}
+                className="w-4 h-4 rounded-full flex items-center justify-center text-neutral-400 hover:text-white hover:bg-white/10"
+              >
+                <X className="w-2.5 h-2.5" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
       {menuOpen && (
         <div
           role="menu"
@@ -644,6 +676,13 @@ export const BottomDock: React.FC<BottomDockProps> = ({
             rows={1}
             value={inputText}
             onChange={(e) => handleInputChange(e.target.value)}
+            onPaste={(e) => {
+              const files = Array.from(e.clipboardData?.files ?? []);
+              if (files.length > 0 && onPasteFiles) {
+                e.preventDefault();
+                onPasteFiles(files);
+              }
+            }}
             onFocus={() => setIsTyping(true)}
             onBlur={() => {
               if (!inputText) setIsTyping(false);
@@ -728,7 +767,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
             </button>
           )}
 
-          {inputText.trim() || dictating ? (
+          {inputText.trim() || dictating || attachments.length > 0 ? (
             <button
               type={dictating ? 'button' : 'submit'}
               onClick={dictating ? stopAndSend : undefined}
