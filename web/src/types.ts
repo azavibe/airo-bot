@@ -12,6 +12,8 @@ export interface WorkspaceWallet {
   /** Answers with web access used today, and the daily allowance (0: off). */
   web_runs_today?: number;
   web_runs_limit?: number;
+  /** The platform's owner: never limited by credits. */
+  unlimited?: boolean;
 }
 
 export interface Thread {
@@ -325,6 +327,8 @@ export interface UserProfile {
   ui_language?: string | null;
   /** Airobot running inside the desktop app, on this computer only. */
   local_mode?: boolean;
+  /** On the desktop: the Airobot Cloud account it syncs with, once linked. */
+  cloud?: { url: string; handle: string | null } | null;
   /** A guest account: trying Airobot before signing up (no AI credits). */
   guest?: boolean;
   /** When an unclaimed guest account is removed. */

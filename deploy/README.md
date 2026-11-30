@@ -102,12 +102,18 @@ you (it works once, for 3 hours):
 docker compose exec app airobot sign-in-link you@example.com
 ```
 
-Open it in your browser. The first account that signs in is the admin.
+Open it in your browser.
 
 If the app stops right away, its last log line says which setting is missing
 or wrong. When it's up, open `https://<your domain>/health` (it says `ok`),
-then the site itself. **The first account that signs in is the platform's
-admin**, so sign in yourself before telling anyone the address.
+then the site itself.
+
+**You, the owner.** Put your address in `.env` as `OWNER_EMAILS=you@example.com`
+(comma-separated for more than one) and run `docker compose up -d`. Owners
+see **Settings → Platform** (the people, their bots, Airo on your website)
+and are never limited by credits: what your own offices spend is still
+recorded, but nothing stops them. Without it, the first account that signs
+in becomes the owner, so sign in yourself before telling anyone the address.
 
 If the certificate isn't issued, check `docker compose logs caddy`: nearly
 always the DNS record hasn't spread yet, or port 80/443 is blocked.
@@ -124,7 +130,7 @@ Only text the flow can't place goes to AI, and only with
 to pass the question to a person by email.
 
 To let Airo answer from your own business, sign in as the admin, open
-**Settings → Admin → Front desk** and choose an office. Put what Airo may
+**Settings → Platform → Front desk** and choose an office. Put what Airo may
 tell visitors in that office's profile or documents
 ([`src/front_desk_facts.md`](../src/front_desk_facts.md) is a starting
 text). Every chat then shows in the office's Website room, and visitors who
@@ -164,6 +170,35 @@ Actions then builds and publishes the image. If `docker compose pull` says
 package is private: make it public in GitHub (the repository's Packages →
 `airobot` → Package settings), or run `docker login ghcr.io` on the server
 with a token that has `read:packages`.
+
+Publishing a GitHub release named `v<version>` also builds the desktop app
+for Windows and macOS and attaches the installers to it.
+
+### Desktop updates inside the app
+
+The desktop app updates itself: it shows **Updates available**, downloads
+the new version with a progress bar, installs it without questions and
+restarts. Update files are signed so the app only installs ones you made;
+the key is set up once:
+
+1. On your own computer (with Node.js), make a key pair. It asks for a
+   password; keep the key file and the password somewhere safe, because
+   every later update must be signed with the same key:
+
+   ```sh
+   npx @tauri-apps/cli signer generate -w airobot-updates.key
+   ```
+
+2. In GitHub, open the repository's **Settings → Secrets and variables →
+   Actions** and add three secrets:
+   - `TAURI_SIGNING_PRIVATE_KEY`: the contents of `airobot-updates.key`;
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password;
+   - `AIROBOT_UPDATER_PUBKEY`: the contents of `airobot-updates.key.pub`.
+
+From the next release on, the build signs each installer and publishes
+`latest.json`, which installed apps read. Install that release by hand once;
+it and every later version update themselves. Without the secrets, releases
+still build, and the app offers the download in the browser instead.
 
 ## Updating
 

@@ -8,69 +8,65 @@ import { VoicePanel } from './VoicePanel';
 import { VoiceSettings } from '../utils/voice';
 import { ConnectionsView } from './ConnectionsView';
 import { AdminView } from './AdminView';
-import { DesktopSync, LinkedComputers } from './SyncPanel';
-import { checkForUpdates, openUpdate, useUpdates } from '../state/updates';
-import { RefreshCw, Download, CheckCircle2, Languages } from 'lucide-react';
+import { DesktopAccount, LinkedComputers } from './SyncPanel';
+import { checkForUpdates, useUpdates } from '../state/updates';
+import { UpdateButton } from './UpdateButton';
+import { RefreshCw, CheckCircle2, Languages } from 'lucide-react';
 import { LANGUAGE_NAMES, UI_LANGUAGES, UiLanguage, setLanguage, useLanguage, useT } from '../i18n';
 
 /** The app's version and "Check for updates" (desktop app). */
 const UpdatesCard: React.FC = () => {
-  const { info, checking, error, checkedAt } = useUpdates();
+  const { available, current, inApp, info, phase, checking, error, checkedAt } = useUpdates();
   const t = useT();
   useEffect(() => {
-    if (!info && !checking) void checkForUpdates();
+    if (!checkedAt && !checking) void checkForUpdates();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const busy = phase === 'downloading' || phase === 'installing';
+  const disabled = !inApp && !!info?.disabled;
   return (
     <section className="max-w-2xl glass-card p-4 space-y-3" aria-label={t('Updates')}>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-white">{t('Updates')}</h3>
           <p className="text-xs text-neutral-400">
-            Airobot {info?.current ?? '…'}
-            {info?.available && info.latest
-              ? ` · ${t('version {version} is out', { version: info.latest })}`
-              : info && !info.disabled && !error
-                ? ` · ${t('up to date')}`
-                : ''}
+            Airobot {current ?? '…'}
+            {available ? ` · ${t('Updates available')}` : checkedAt && !disabled && !error ? ` · ${t('up to date')}` : ''}
             {checkedAt
               ? ` · ${t('checked {time}', { time: new Date(checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })}`
               : ''}
           </p>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
-          {info?.available && (
-            <button
-              onClick={() => void openUpdate(info)}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-500 text-white text-xs font-semibold hover:bg-emerald-400 transition-colors"
-            >
-              <Download className="w-3.5 h-3.5" /> {t('Update to {version}', { version: info.latest ?? '' })}
-            </button>
-          )}
-          {!info?.disabled && (
+          <UpdateButton place="card" />
+          {!disabled && !busy && (
             <button
               onClick={() => void checkForUpdates(true)}
               disabled={checking}
               className="manage-btn border border-white/10 disabled:opacity-50"
             >
-              {checking ? <RefreshCw className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+              <RefreshCw className={`w-3 h-3 ${checking ? 'animate-spin' : ''}`} />
               {checking ? t('Checking…') : t('Check for updates')}
             </button>
           )}
         </div>
       </div>
-      {info?.available ? (
+      {available || busy ? (
         <p className="text-[11px] text-neutral-400">
-          {info.download_url
+          {busy
+            ? t('Airobot restarts by itself when the update is installed.')
+            : inApp
+            ? t('Downloads and installs the update, then restarts Airobot. Your offices and data stay as they are.')
+            : info?.download_url
             ? t('Downloads the installer for this computer. Open it to update; your offices and data stay as they are.')
             : t('Opens the release page; pick the installer for this computer.')}
         </p>
-      ) : info && !info.disabled && !error ? (
+      ) : checkedAt && !disabled && !error ? (
         <p className="text-[11px] text-neutral-500 flex items-center gap-1.5">
           <CheckCircle2 className="w-3 h-3 text-emerald-400" /> {t('The app checks by itself at start and every 6 hours.')}
         </p>
       ) : null}
-      {info?.disabled && <p className="text-[11px] text-neutral-500">{t('Update checks are turned off on this server.')}</p>}
+      {disabled && <p className="text-[11px] text-neutral-500">{t('Update checks are turned off on this server.')}</p>}
       {error && <p className="text-[11px] text-amber-300">{error}</p>}
     </section>
   );
@@ -259,6 +255,16 @@ const AccountPanel: React.FC<{ userProfile: UserProfile | null; onRefreshProfile
 
   const displayHandle = userProfile?.handle || (userProfile?.email ? userProfile.email.split('@')[0] : 'you');
 
+  // The desktop app has no account of its own: a guest on this computer
+  // until it signs in to Airobot Cloud (nothing to sign out of).
+  if (userProfile?.local_mode) {
+    return (
+      <div className="max-w-xl">
+        <DesktopAccount cloud={userProfile.cloud} onChanged={() => void onRefreshProfile()} />
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-xl space-y-5">
       <div className="glass-card p-4 border-white/10 flex items-center justify-between gap-3">
@@ -272,7 +278,7 @@ const AccountPanel: React.FC<{ userProfile: UserProfile | null; onRefreshProfile
           </div>
         </div>
         <span className="text-[11px] text-neutral-300 bg-white/5 px-2.5 py-1 rounded-full border border-white/10">
-          {userProfile?.is_admin ? t('Admin') : t('Member')}
+          {userProfile?.is_admin ? t('Owner') : t('Member')}
         </span>
       </div>
 
@@ -317,7 +323,7 @@ const AccountPanel: React.FC<{ userProfile: UserProfile | null; onRefreshProfile
         </form>
       )}
 
-      {userProfile?.local_mode ? <DesktopSync /> : isSignedIn && <LinkedComputers />}
+      {isSignedIn && <LinkedComputers />}
 
       {isSignedIn && (
         <button
@@ -353,7 +359,11 @@ export const SettingsView: React.FC<SettingsViewProps> = (props) => {
     ['appearance', t('Appearance')],
     ['voice', t('Voice')],
     ['connections', t('Connections')],
-    ...(userProfile?.is_admin ? ([['admin', t('Admin')]] as [SettingsSection, string][]) : []),
+    // The platform's people, bots and front desk; not on the desktop, which
+    // has one person and no website.
+    ...(userProfile?.is_admin && !userProfile.local_mode
+      ? ([['admin', t('Platform')]] as [SettingsSection, string][])
+      : []),
   ];
   const shown = sections.some(([id]) => id === section) ? section : sections[0][0];
 

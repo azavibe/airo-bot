@@ -156,7 +156,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ bottomDock, embedded = fal
   const setAdmin = (u: AdminUser, isAdmin: boolean) =>
     act(`user-${u.id}`, async () => {
       await post(`/admin/users/${u.id}/admin`, { is_admin: isAdmin });
-      return isAdmin ? `${u.label} is now an admin.` : `${u.label} is no longer an admin.`;
+      return isAdmin ? `${u.label} now helps run the platform.` : `${u.label} no longer helps run the platform.`;
     });
 
   const revokeBot = (a: AdminAgent) =>
@@ -186,8 +186,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ bottomDock, embedded = fal
       return (
         <div className="h-full flex flex-col items-center justify-center gap-2 text-center text-neutral-400">
           <Shield className="w-8 h-8 opacity-40" />
-          <div className="text-sm font-semibold text-white">Admins only</div>
-          <p className="text-xs max-w-xs">Ask a platform admin to give you access.</p>
+          <div className="text-sm font-semibold text-white">For the platform’s owners</div>
+          <p className="text-xs max-w-xs">Ask the platform’s owner to give you access.</p>
         </div>
       );
     }
@@ -195,7 +195,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ bottomDock, embedded = fal
       return (
         <div className="h-full flex flex-col items-center justify-center gap-3 text-center text-neutral-400">
           <AlertTriangle className="w-7 h-7 text-red-400/70" />
-          <p className="text-xs">Could not load the admin panel.</p>
+          <p className="text-xs">Could not load the platform settings.</p>
           <button onClick={load} className="manage-btn bg-white/10">
             <RefreshCw className="w-3 h-3" /> Try again
           </button>
@@ -291,7 +291,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ bottomDock, embedded = fal
                       {u.label}
                       {u.is_admin && (
                         <span className="ml-1.5 px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 text-[10px] align-middle">
-                          Admin
+                          Owner
                         </span>
                       )}
                       {u.is_self && <span className="ml-1.5 text-[10px] text-neutral-500">you</span>}
@@ -302,7 +302,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ bottomDock, embedded = fal
                     </div>
                   </div>
                   {u.is_self ? (
-                    <span className="text-[10px] text-neutral-600" title="Another admin can change your access">
+                    <span className="text-[10px] text-neutral-600" title="Another owner can change your access">
                       —
                     </span>
                   ) : (
@@ -311,7 +311,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ bottomDock, embedded = fal
                       disabled={busy === `user-${u.id}`}
                       className="manage-btn border border-white/10 flex-shrink-0"
                     >
-                      {busy === `user-${u.id}` ? 'Saving…' : u.is_admin ? 'Revoke admin' : 'Make admin'}
+                      {busy === `user-${u.id}` ? 'Saving…' : u.is_admin ? 'Remove as owner' : 'Make owner'}
                     </button>
                   )}
                 </li>
@@ -412,8 +412,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ bottomDock, embedded = fal
             <Shield className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <h1 className="text-xl font-bold text-white tracking-tight">Admin</h1>
-            <p className="text-xs text-neutral-400 mt-0.5 hidden sm:block">People, bots, and platform settings.</p>
+            <h1 className="text-xl font-bold text-white tracking-tight">Your platform</h1>
+            <p className="text-xs text-neutral-400 mt-0.5 hidden sm:block">Who uses Airobot here, their bots, and Airo on your website.</p>
           </div>
         </div>
         {status === 'ready' && (

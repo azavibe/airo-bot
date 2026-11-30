@@ -212,7 +212,7 @@ text the owner can paste as an HQ office document. Write it only from
   - Expose the profile to the signed-in user through
     `GET /api/front-desk/handoff`. It returns the profile of the visitor
     linked to this user, once.
-- **Admin:** Settings → Admin → a **Front desk** section:
+- **Admin:** Settings → Platform → a **Front desk** section:
   - Settings: on/off, office picker, daily cap, per-visitor limit, model.
   - The funnel:
     1. visits

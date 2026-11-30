@@ -45,7 +45,9 @@ pub const NAME: &str = "Airo";
 const COOKIE: &str = "airo_visitor";
 /// How long a visitor (and their conversation) is kept.
 const KEEP_DAYS: i64 = 90;
-const MODEL: &str = "anthropic/claude-3.5-haiku";
+/// The model Airo answers with unless the admin picks another: fast and
+/// cheap, since visitors ask short questions.
+const MODEL: &str = "deepseek/deepseek-v4.1-flash-1017";
 /// Credits one answer costs (as a WhatsApp turn: a short reply from a
 /// small model).
 const TURN_CREDITS: i64 = 8;

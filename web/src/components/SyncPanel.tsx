@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check, ExternalLink, Loader2, RefreshCw, X } from 'lucide-react';
+import { Check, Cloud, ExternalLink, Loader2, RefreshCw, X } from 'lucide-react';
 import { useT, translate } from '../i18n';
 import { timeAgo } from '../utils/format';
 import { SYNC_CODE_KEY } from './settingsPaths';
@@ -48,21 +48,69 @@ interface SyncStatus {
   last_error?: string | null;
 }
 
+/** Opens a page in the computer's own browser (the desktop app), or a new tab. */
+const openInBrowser = async (url: string) => {
+  const invoke = (window as any).__TAURI__?.core?.invoke;
+  if (invoke) {
+    try {
+      await invoke('open_external', { url });
+      return;
+    } catch {
+      // Not https (a self-hosted test server): the window can still open it.
+    }
+  }
+  window.open(url, '_blank', 'noopener');
+};
+
+/** The desktop's account: a guest on this computer until it signs in to
+ *  Airobot Cloud, which links it and keeps its offices in sync. */
+export const DesktopAccount: React.FC<{
+  cloud: { url: string; handle: string | null } | null | undefined;
+  onChanged: () => void;
+}> = ({ cloud, onChanged }) => {
+  const t = useT();
+  const handle = cloud?.handle;
+  return (
+    <div className="space-y-4">
+      <div className="glass-card p-4 border-white/10 flex items-center gap-3">
+        <div className="w-10 h-10 rounded-full bg-white/10 border border-white/15 flex items-center justify-center text-sm font-bold text-white uppercase flex-shrink-0">
+          {handle ? handle.charAt(0) : 'G'}
+        </div>
+        <div className="min-w-0">
+          <div className="text-sm font-semibold text-white truncate">{handle ? `@${handle}` : t('Guest')}</div>
+          <div className="text-xs text-neutral-400">
+            {cloud
+              ? t('Signed in to Airobot Cloud. This computer’s offices sync with your account.')
+              : t('Your offices run privately on this computer, with the AI tools you already have.')}
+          </div>
+        </div>
+      </div>
+      <DesktopSync onChanged={onChanged} />
+    </div>
+  );
+};
+
 /** The desktop's link to the cloud. */
-export const DesktopSync: React.FC = () => {
+export const DesktopSync: React.FC<{ onChanged?: () => void }> = ({ onChanged }) => {
   const t = useT();
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [address, setAddress] = useState(DEFAULT_CLOUD);
+  const [otherAddress, setOtherAddress] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setStatus(await call('/api/sync/status'));
+      const next: SyncStatus = await call('/api/sync/status');
+      setStatus((before) => {
+        // Linked or unlinked just now: who this is changed.
+        if (before && !!before.linked !== !!next.linked) onChanged?.();
+        return next;
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : translate('That did not work. Please try again.'));
     }
-  }, []);
+  }, [onChanged]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -86,12 +134,25 @@ export const DesktopSync: React.FC = () => {
     }
   };
 
+  // One step: ask the cloud for a code, then finish in the browser, where
+  // the person signs in (or creates their account) and allows this computer.
+  const signIn = (cloudUrl: string) =>
+    run(async () => {
+      const made = await call('/api/sync/connect', 'POST', {
+        cloud_url: cloudUrl,
+        name: t('Desktop app'),
+        idempotency_key: newKey(),
+      });
+      const link: string | undefined = made?.link_url ?? made?.pending?.link_url;
+      if (link) await openInBrowser(link);
+    });
+
   if (!status?.available) return null;
   return (
-    <div className={card}>
-      <h3 className="text-xs font-semibold text-white">{t('Sync with Airobot Cloud')}</h3>
+    <div className={status.linked || status.pending ? card : 'glass-card p-5 space-y-4 border-white/20'}>
       {status.linked ? (
         <>
+          <h3 className="text-xs font-semibold text-white">{t('Synced with Airobot Cloud')}</h3>
           <p className="text-[12.5px] text-neutral-200">
             {t('Synced with {address} as @{handle}.', {
               address: status.cloud_url ?? '',
@@ -121,15 +182,20 @@ export const DesktopSync: React.FC = () => {
         </>
       ) : status.pending ? (
         <>
-          <p className="text-[12.5px] text-neutral-200">
-            {t('Open Airobot Cloud, sign in, and allow this computer. Its code is {code}.', { code: status.pending.code })}
+          <h3 className="text-xs font-semibold text-white">{t('Finish in your browser')}</h3>
+          <p className="text-[12.5px] text-neutral-200 leading-relaxed">
+            {t('Sign in to Airobot Cloud there (or create your account) and allow this computer. Its code is {code}.', {
+              code: status.pending.code,
+            })}
           </p>
           <div className="flex items-center gap-2">
-            <a href={status.pending.link_url} target="_blank" rel="noopener noreferrer" className={primary}>
+            <button type="button" onClick={() => void openInBrowser(status.pending!.link_url)} className={primary}>
               <ExternalLink className="w-3.5 h-3.5" />
-              {t('Open Airobot Cloud')}
-            </a>
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-neutral-500" aria-label={t('Waiting…')} />
+              {t('Open the page again')}
+            </button>
+            <span className="flex items-center gap-1.5 text-[11px] text-neutral-400" role="status">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" /> {t('Waiting…')}
+            </span>
             <button
               type="button"
               disabled={busy}
@@ -142,30 +208,56 @@ export const DesktopSync: React.FC = () => {
         </>
       ) : (
         <>
+          <div className="flex items-center gap-2.5">
+            <span className="w-9 h-9 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-white flex-shrink-0">
+              <Cloud className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-white">{t('Airobot Cloud')}</h3>
+              <p className="text-[11px] text-neutral-400">{t('Your office, everywhere you are')}</p>
+            </div>
+          </div>
+          <ul className="space-y-1.5">
+            {[
+              t('Use your offices from your phone and any browser'),
+              t('Bots keep working while this computer is off'),
+              t('Everything kept in sync and backed up'),
+            ].map((line) => (
+              <li key={line} className="flex items-start gap-2 text-[12.5px] text-neutral-200">
+                <Check className="w-3.5 h-3.5 mt-0.5 text-emerald-400 flex-shrink-0" aria-hidden="true" />
+                {line}
+              </li>
+            ))}
+          </ul>
+          {otherAddress && (
+            <label className="block space-y-1.5">
+              <span className="text-[11px] text-neutral-400">{t('Airobot address')}</span>
+              <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder={DEFAULT_CLOUD} className={fieldClass} />
+            </label>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busy || !address.trim()}
+              onClick={() => void signIn(otherAddress ? address.trim() : DEFAULT_CLOUD)}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-accent text-accent-fg hover:bg-accent/90 transition-all disabled:opacity-40 shadow-glow-white"
+            >
+              {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {t('Sign in to Airobot Cloud')}
+            </button>
+            {!otherAddress && (
+              <button
+                type="button"
+                onClick={() => setOtherAddress(true)}
+                className="px-3 py-2 rounded-full text-[11px] text-neutral-400 hover:text-white transition-colors"
+              >
+                {t('Use another Airobot address')}
+              </button>
+            )}
+          </div>
           <p className="text-[11px] text-neutral-500 leading-relaxed">
-            {t('Keep this computer’s offices the same as in your Airobot Cloud account, to use them from your phone and the web. Your AI tool settings and keys stay on this computer.')}
+            {t('New to Airobot Cloud? Create your account on the same page. Your AI tools and keys stay on this computer.')}
           </p>
-          <label className="block space-y-1.5">
-            <span className="text-[11px] text-neutral-400">{t('Airobot address')}</span>
-            <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder={DEFAULT_CLOUD} className={fieldClass} />
-          </label>
-          <button
-            type="button"
-            disabled={busy || !address.trim()}
-            onClick={() =>
-              void run(() =>
-                call('/api/sync/connect', 'POST', {
-                  cloud_url: address.trim(),
-                  name: t('Desktop app'),
-                  idempotency_key: newKey(),
-                })
-              )
-            }
-            className={primary}
-          >
-            {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            {t('Link this computer')}
-          </button>
         </>
       )}
       {(error || status.last_error) && <p className="text-[11px] text-amber-300">{error || status.last_error}</p>}

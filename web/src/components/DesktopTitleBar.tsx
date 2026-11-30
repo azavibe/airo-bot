@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Minus, Square, Copy, X, CircleDashedCheck, PanelLeftClose, PanelLeftOpen, Download } from 'lucide-react';
-import { openUpdate, useUpdates } from '../state/updates';
+import { Minus, Square, Copy, X, CircleDashedCheck, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { UpdateButton } from './UpdateButton';
 import { useT } from '../i18n';
 
 // The desktop app's window has no system title bar (src-tauri/src/lib.rs),
@@ -47,7 +47,6 @@ export const DesktopTitleBar: React.FC<DesktopTitleBarProps> = ({
   onToggleSidebar,
 }) => {
   const [win] = useState(currentWindow);
-  const { info: update } = useUpdates();
   const [maximized, setMaximized] = useState(false);
   const t = useT();
 
@@ -95,19 +94,7 @@ export const DesktopTitleBar: React.FC<DesktopTitleBarProps> = ({
         )}
       </div>
       <div className="flex items-stretch">
-        {update?.available && update.latest && (
-          <button
-            type="button"
-            onClick={() => void openUpdate(update)}
-            className="my-1.5 mr-1 px-3 rounded-full flex items-center gap-1.5 bg-emerald-500 text-white text-[12px] font-semibold hover:bg-emerald-400 transition-colors"
-            title={t('Airobot {latest} is out (you have {current}). Downloads the installer.', {
-              latest: update.latest,
-              current: update.current,
-            })}
-          >
-            <Download className="w-3.5 h-3.5" /> {t('Update to {version}', { version: update.latest })}
-          </button>
-        )}
+        <UpdateButton place="bar" />
         {onOpenApprovals && (
           <button
             type="button"

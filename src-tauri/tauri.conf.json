@@ -35,5 +35,16 @@
       "resources/postgres/": "postgres/",
       "../web/dist/": "web/"
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": [
+        "https://github.com/azavibe/airo-bot/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

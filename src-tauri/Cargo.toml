@@ -21,6 +21,7 @@ serde_json = "1.0"
 log = "0.4"
 tauri-plugin-log = "2"
 tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "macros", "sync", "process", "io-util", "net"] }
 # This computer's own Airobot: the same server the website runs, plus a

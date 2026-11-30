@@ -415,6 +415,9 @@ async fn a_desktop_and_the_cloud_keep_the_same_offices(pool: PgPool) {
     assert_eq!(res.body["linked"], true, "{:?}", res.body);
     assert_eq!(res.body["cloud_handle"], "sam");
     assert!(airobot::sync::leaves_jobs_to_cloud(&desktop).await);
+    // The desktop app shows whose cloud account it is.
+    let who = desk(&desktop, "GET", "/api/me", &dc, None).await;
+    assert_eq!(who.body["cloud"]["handle"], "sam", "{:?}", who.body);
 
     // The first sync: each side gets the other's offices.
     sync_now(&desktop, &dc).await;
