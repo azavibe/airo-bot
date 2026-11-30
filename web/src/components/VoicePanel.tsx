@@ -79,7 +79,9 @@ const ModelRow: React.FC<{
   kind: 'stt' | 'tts';
   selected?: boolean;
   onSelect?: () => void;
-}> = ({ id, name, detail, kind, selected, onSelect }) => {
+  /** Shown under the row while it is the chosen one (its voice, for example). */
+  children?: React.ReactNode;
+}> = ({ id, name, detail, kind, selected, onSelect, children }) => {
   useVoiceTick();
   const [downloaded, setDownloaded] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -162,9 +164,42 @@ const ModelRow: React.FC<{
         </div>
       )}
       {error && <div className="mt-1.5 text-[10.5px] text-red-300">{error}</div>}
+      {selected && children && <div className="mt-2.5 pl-7">{children}</div>}
     </div>
   );
 };
+
+/** A choice that needs no download: a radio, a name, what it is. */
+const OptionRow: React.FC<{
+  name: string;
+  detail: string;
+  selected: boolean;
+  onSelect: () => void;
+  status?: React.ReactNode;
+  children?: React.ReactNode;
+}> = ({ name, detail, selected, onSelect, status, children }) => (
+  <div
+    className={`p-2.5 rounded-xl border transition-colors ${
+      selected ? 'border-accent/60 bg-accent/[0.06]' : 'border-white/5 bg-white/[0.03]'
+    }`}
+  >
+    <div className="flex items-center gap-3">
+      <input
+        type="radio"
+        checked={selected}
+        onChange={onSelect}
+        aria-label={`Use ${name}`}
+        className="accent-[rgb(var(--c-accent))]"
+      />
+      <div className="flex-1 min-w-0">
+        <div className="text-xs font-medium text-white">{name}</div>
+        <div className="text-[10.5px] text-neutral-500 truncate">{detail}</div>
+      </div>
+      {status && <div className="flex-shrink-0 text-[10.5px]">{status}</div>}
+    </div>
+    {selected && children && <div className="mt-2.5 pl-7">{children}</div>}
+  </div>
+);
 
 export const VoicePanel: React.FC<VoicePanelProps> = ({ settings, onChange }) => {
   useVoiceTick();
@@ -188,6 +223,15 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({ settings, onChange }) =>
     const next = { ...settings, [key]: value };
     saveVoiceSettings(next);
     onChange(next);
+  };
+
+  /** Picks the AI voice; a model that isn't on this device yet starts
+   *  downloading at once, so choosing it is all it takes. */
+  const chooseVoice = (engine: TtsEngine, modelId: string) => {
+    set('tts', engine);
+    isModelDownloaded(modelId)
+      .then((have) => (have ? undefined : voice.preload(modelId, 'tts')))
+      .catch(() => undefined);
   };
 
   const testVoice = async () => {
@@ -308,34 +352,52 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({ settings, onChange }) =>
         )}
 
         {settings.stt === 'browser' && (
-          <p className="text-[11px] text-neutral-400">
-            {browserStt
-              ? "Uses your browser's recognizer. In Chrome and Edge, audio is processed by the browser maker's servers."
-              : 'This browser has no built-in recognizer. Choose "On this device" or Groq.'}
-          </p>
+          <OptionRow
+            name="Browser recognizer"
+            detail={
+              browserStt
+                ? "Built into this browser. In Chrome and Edge, audio is processed by the browser maker's servers."
+                : 'This browser has no built-in recognizer. Choose "On this device" or Groq.'
+            }
+            selected={browserStt}
+            onSelect={() => set('stt', 'browser')}
+            status={
+              browserStt ? (
+                <span className="flex items-center gap-1 text-emerald-400">
+                  <Check className="w-3 h-3" /> Ready
+                </span>
+              ) : (
+                <span className="text-amber-300">Not available</span>
+              )
+            }
+          />
         )}
       </section>
 
-      {/* Speak back */}
+      {/* AI voice: one choice from one list. */}
       <section className="space-y-2.5">
-        <h3 className="text-xs font-semibold text-white">Speak replies</h3>
-        <Segmented<TtsEngine>
-          value={settings.tts}
-          onChange={(v) => set('tts', v)}
-          options={[
-            { id: 'off', label: 'Off' },
-            { id: 'system', label: 'System voice' },
-            { id: 'voca', label: 'Light voice' },
-            { id: 'kokoro', label: 'Natural voice' },
-          ]}
-        />
-        {settings.tts === 'system' && (
-          <div className="grid grid-cols-[1fr_auto] gap-2 items-center">
+        <div className="flex items-baseline justify-between">
+          <h3 className="text-xs font-semibold text-white">AI voice</h3>
+          <span className="text-[10.5px] text-neutral-500">How bot replies are read aloud</span>
+        </div>
+        <div className="space-y-1.5">
+          <OptionRow
+            name="Off"
+            detail="Replies are not read aloud"
+            selected={settings.tts === 'off'}
+            onSelect={() => set('tts', 'off')}
+          />
+          <OptionRow
+            name="System voice"
+            detail="Free, built into your system"
+            selected={settings.tts === 'system'}
+            onSelect={() => set('tts', 'system')}
+          >
             <select
               value={settings.systemVoice}
               onChange={(e) => set('systemVoice', e.target.value)}
               aria-label="System voice"
-              className="px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white text-xs outline-none"
+              className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white text-xs outline-none"
             >
               <option value="" className="bg-surface">Default voice</option>
               {voices.map((v) => (
@@ -344,21 +406,19 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({ settings, onChange }) =>
                 </option>
               ))}
             </select>
-            <span className="text-[10.5px] text-neutral-500">Free, built into your system</span>
-          </div>
-        )}
-        {settings.tts === 'voca' && (
-          <div className="space-y-2">
-            <ModelRow
-              id={VOCA_MODEL.id}
-              name="tiny-voca"
-              detail={`≈${VOCA_MODEL.approxMb} MB · English only · small and quick, runs on this device`}
-              kind="tts"
-            />
+          </OptionRow>
+          <ModelRow
+            id={VOCA_MODEL.id}
+            name="Light voice"
+            detail={`tiny-voca · ≈${VOCA_MODEL.approxMb} MB · English · small and quick, runs on this device`}
+            kind="tts"
+            selected={settings.tts === 'voca'}
+            onSelect={() => chooseVoice('voca', VOCA_MODEL.id)}
+          >
             <select
               value={settings.vocaVoice || 'M2'}
               onChange={(e) => set('vocaVoice', e.target.value)}
-              aria-label="tiny-voca voice"
+              aria-label="Light voice"
               className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white text-xs outline-none"
             >
               {VOCA_VOICES.map((v) => (
@@ -367,20 +427,19 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({ settings, onChange }) =>
                 </option>
               ))}
             </select>
-          </div>
-        )}
-        {settings.tts === 'kokoro' && (
-          <div className="space-y-2">
-            <ModelRow
-              id={KOKORO_MODEL.id}
-              name="Kokoro 82M"
-              detail={`≈${KOKORO_MODEL.approxMb} MB · English · natural voice, runs on this device`}
-              kind="tts"
-            />
+          </ModelRow>
+          <ModelRow
+            id={KOKORO_MODEL.id}
+            name="Natural voice"
+            detail={`Kokoro 82M · ≈${KOKORO_MODEL.approxMb} MB · English · natural, runs on this device`}
+            kind="tts"
+            selected={settings.tts === 'kokoro'}
+            onSelect={() => chooseVoice('kokoro', KOKORO_MODEL.id)}
+          >
             <select
               value={settings.kokoroVoice}
               onChange={(e) => set('kokoroVoice', e.target.value)}
-              aria-label="Kokoro voice"
+              aria-label="Natural voice"
               className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white text-xs outline-none"
             >
               {KOKORO_VOICES.map((v) => (
@@ -389,8 +448,8 @@ export const VoicePanel: React.FC<VoicePanelProps> = ({ settings, onChange }) =>
                 </option>
               ))}
             </select>
-          </div>
-        )}
+          </ModelRow>
+        </div>
         {settings.tts !== 'off' && (
           <div className="flex items-center gap-3">
             <label className="flex-1 flex items-center gap-2 text-[11px] text-neutral-400">

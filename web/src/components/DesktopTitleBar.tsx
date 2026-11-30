@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Minus, Square, Copy, X, CircleDashedCheck, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Minus, Square, Copy, X, ListChecks, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { UpdateButton } from './UpdateButton';
 import { useT } from '../i18n';
 
@@ -106,7 +106,7 @@ export const DesktopTitleBar: React.FC<DesktopTitleBarProps> = ({
             title={approvalsCount > 0 ? t('Approvals: {n} waiting for your OK', { n: approvalsCount }) : t('Approvals')}
             aria-label={approvalsCount > 0 ? t('Approvals, {n} waiting', { n: approvalsCount }) : t('Approvals')}
           >
-            <CircleDashedCheck className="w-4 h-4" />
+            <ListChecks className="w-4 h-4" />
             {approvalsCount > 0 && (
               <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-accent text-accent-fg text-[10.5px] font-semibold flex items-center justify-center">
                 {approvalsCount > 99 ? '99+' : approvalsCount}

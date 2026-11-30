@@ -45,6 +45,20 @@ app and the desktop app share one version number. A release is tagged
   with no email needed; running it needs your account.
 
 ### Fixed
+- The desktop window remembers how it was when you closed it: its size,
+  where it was (if that screen is still there) and whether it was
+  maximized. Opening it again from the tray puts it back the same.
+- Dictation: while it listens, the mic turns into a red square (stop), and
+  a send button next to it stops and sends what you said in one tap.
+- The bar shown while a reply is read aloud follows the theme's accent
+  colour (a clear blue where the accent is white, as in Obsidian), and its
+  stop button is just a red square.
+- The AI voice is one list with a radio for each choice: Off, System voice,
+  Light voice and Natural voice. Choosing a voice that isn't downloaded
+  starts the download. The browser recognizer is a row too. The chosen
+  voice is loaded in the background a few seconds after start, so the first
+  reply doesn't wait for "getting the voice ready".
+- Approvals has a simple checklist icon.
 - Voice models are simpler: a downloaded model shows **Ready** (no Load and
   Unload buttons; it loads itself when used), and the app asks the browser
   to keep downloads so they aren't fetched again. **Unload model** (was

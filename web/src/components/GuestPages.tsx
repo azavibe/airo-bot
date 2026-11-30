@@ -1,5 +1,5 @@
 import React from 'react';
-import { CircleDashedCheck, Users, Contact } from 'lucide-react';
+import { ListChecks, Users, Contact } from 'lucide-react';
 import { msg, useT } from '../i18n';
 import { BotAvatar } from './BotAvatar';
 import { ExampleLabel, GuestIntro, GuestPage, OpenAuth } from './GuestWelcome';
@@ -21,7 +21,7 @@ export const GuestApprovals: React.FC<Props> = ({ onAuth, bottomDock, onTry }) =
   return (
     <GuestPage title={t('Approvals')} bottomDock={bottomDock}>
       <GuestIntro
-        icon={<CircleDashedCheck className="w-6 h-6" />}
+        icon={<ListChecks className="w-6 h-6" />}
         title={t('Nothing important goes out without your OK')}
         text={t('Before a bot spends money, posts in public or messages a client, it asks here. You approve or say no in one tap.')}
         onAuth={onAuth}

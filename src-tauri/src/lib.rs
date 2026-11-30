@@ -301,9 +301,15 @@ pub fn create_or_focus_window(app: &AppHandle) -> Result<WebviewWindow, tauri::E
         return Ok(win);
     }
 
+    // Where it was when it was last closed: its size, its place (if that
+    // place is still on a screen) and whether it was maximized.
+    let saved = read_window_state(app);
+    let (width, height) = saved
+        .as_ref()
+        .map_or((1280.0, 840.0), |s| (s.width, s.height));
     let builder = WebviewWindowBuilder::new(app, "main", window_target(app))
         .title("Airobot")
-        .inner_size(1280.0, 840.0)
+        .inner_size(width, height)
         .min_inner_size(900.0, 600.0)
         .resizable(true)
         // Tauri's file-drop handler swallows the page's own drag and drop
@@ -321,10 +327,115 @@ pub fn create_or_focus_window(app: &AppHandle) -> Result<WebviewWindow, tauri::E
     #[cfg(not(target_os = "macos"))]
     let builder = builder.decorations(false);
 
+    let builder = match saved.as_ref().filter(|s| on_a_screen(s, &screens(app))) {
+        Some(s) => builder.position(s.x, s.y),
+        None => builder.center(),
+    };
+
     let window = builder.build()?;
+    if saved.as_ref().is_some_and(|s| s.maximized) {
+        let _ = window.maximize();
+    }
     attach_low_ram_close_handler(&window);
     let _ = window.set_focus();
     Ok(window)
+}
+
+/// How the window was when it was closed (`window-state.json` in the app's
+/// config folder), in logical pixels so another screen scale still fits.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct WindowState {
+    width: f64,
+    height: f64,
+    x: f64,
+    y: f64,
+    maximized: bool,
+}
+
+const WINDOW_STATE_FILE: &str = "window-state.json";
+
+fn window_state_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|d| d.join(WINDOW_STATE_FILE))
+}
+
+fn read_window_state(app: &AppHandle) -> Option<WindowState> {
+    let text = std::fs::read_to_string(window_state_path(app)?).ok()?;
+    let state: WindowState = serde_json::from_str(&text).ok()?;
+    // Ignore anything that couldn't be a real window.
+    (state.width >= 300.0
+        && state.height >= 200.0
+        && state.width < 20000.0
+        && state.height < 20000.0)
+        .then_some(state)
+}
+
+/// Each screen as (x, y, width, height) in logical pixels.
+fn screens(app: &AppHandle) -> Vec<(f64, f64, f64, f64)> {
+    app.available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| {
+            let scale = m.scale_factor();
+            let p = m.position().to_logical::<f64>(scale);
+            let s = m.size().to_logical::<f64>(scale);
+            (p.x, p.y, s.width, s.height)
+        })
+        .collect()
+}
+
+/// Whether the saved window's top-left corner is on a screen that is still
+/// connected (a window left on an unplugged monitor opens centred instead).
+fn on_a_screen(state: &WindowState, screens: &[(f64, f64, f64, f64)]) -> bool {
+    screens.iter().any(|&(x, y, w, h)| {
+        state.x >= x - 50.0
+            && state.x < x + w - 100.0
+            && state.y >= y - 10.0
+            && state.y < y + h - 100.0
+    })
+}
+
+/// Saves the window's size, place and whether it is maximized. A maximized
+/// window keeps the size and place it had before, so un-maximizing it
+/// later goes back to them.
+fn remember_window(window: &WebviewWindow) {
+    let app = window.app_handle();
+    let Some(path) = window_state_path(app) else {
+        return;
+    };
+    let maximized = window.is_maximized().unwrap_or(false);
+    let previous = read_window_state(app);
+    let state = if maximized || window.is_minimized().unwrap_or(false) {
+        match previous {
+            Some(p) => WindowState { maximized, ..p },
+            None => return,
+        }
+    } else {
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let (Ok(size), Ok(pos)) = (window.inner_size(), window.outer_position()) else {
+            return;
+        };
+        let size = size.to_logical::<f64>(scale);
+        let pos = pos.to_logical::<f64>(scale);
+        WindowState {
+            width: size.width,
+            height: size.height,
+            x: pos.x,
+            y: pos.y,
+            maximized: false,
+        }
+    };
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    match serde_json::to_string(&state) {
+        Ok(text) => {
+            let _ = std::fs::write(path, text);
+        }
+        Err(e) => log::warn!("[Window] couldn't save its state: {e}"),
+    }
 }
 
 /// The AI tool that answers a local chat or task: the bot's own choice
@@ -462,6 +573,7 @@ fn attach_low_ram_close_handler(window: &WebviewWindow) {
             log::info!(
                 "[Low-RAM] Main window close requested -> destroying WebView window to free memory"
             );
+            remember_window(&win);
             let _ = win.destroy();
         }
     });
@@ -1120,6 +1232,9 @@ pub fn run() {
                         log::info!(
                             "[Daemon] Quit requested from system tray. Terminating process."
                         );
+                        if let Some(win) = app.get_webview_window("main") {
+                            remember_window(&win);
+                        }
                         app.exit(0);
                     }
                     _ => {}
@@ -1165,6 +1280,28 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_is_reopened_only_where_a_screen_still_is() {
+        let state = |x, y| WindowState {
+            width: 1200.0,
+            height: 800.0,
+            x,
+            y,
+            maximized: false,
+        };
+        let one = [(0.0, 0.0, 1920.0, 1080.0)];
+        assert!(on_a_screen(&state(100.0, 60.0), &one));
+        // Left on a second screen that is no longer connected.
+        assert!(!on_a_screen(&state(2400.0, 60.0), &one));
+        let two = [(0.0, 0.0, 1920.0, 1080.0), (1920.0, 0.0, 1920.0, 1080.0)];
+        assert!(on_a_screen(&state(2400.0, 60.0), &two));
+        // The state file round-trips.
+        let s = state(10.0, 20.0);
+        let back: WindowState =
+            serde_json::from_str(&serde_json::to_string(&s).expect("json")).expect("back");
+        assert_eq!(back, s);
+    }
 
     #[test]
     fn server_urls_must_be_https_or_loopback() {

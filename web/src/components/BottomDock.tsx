@@ -5,7 +5,6 @@ import type { Tab } from '../App';
 import {
   Menu,
   Mic,
-  MicOff,
   Send,
   ChevronUp,
   CheckCircle2,
@@ -14,7 +13,7 @@ import {
   Activity,
   ArrowRight,
   Square,
-  CircleDashedCheck,
+  ListChecks,
   Target,
   Brain,
   FileText,
@@ -22,30 +21,52 @@ import {
 } from 'lucide-react';
 import { useT } from '../i18n';
 
-/** Who is reading a message aloud, with Stop. Only one voice plays at a time. */
+/** The colour of the speaking bar: the theme's accent, or a clear blue when
+ *  the accent is white or grey (Obsidian, Midnight), where it would show as
+ *  plain white. */
+const speakingColour = (): string => {
+  try {
+    const raw = getComputedStyle(document.documentElement).getPropertyValue('--c-accent').trim();
+    const [r, g, b] = raw.split(/\s+/).map(Number);
+    if ([r, g, b].some((n) => Number.isNaN(n))) return 'rgb(56 189 248)';
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const saturation = max === 0 ? 0 : (max - min) / max;
+    return saturation < 0.25 ? 'rgb(56 189 248)' : `rgb(${r} ${g} ${b})`;
+  } catch {
+    return 'rgb(56 189 248)';
+  }
+};
+
+/** Who is reading a message aloud, with a red stop icon. Only one voice plays at a time. */
 const SpeakingBar: React.FC = () => {
   const [, tick] = useState(0);
   const t = useT();
   useEffect(() => voice.subscribe(() => tick((n) => n + 1)), []);
   const state = speaker.state;
   if (!state) return null;
+  const colour = speakingColour();
   const progress = voice.progressFor(KOKORO_MODEL.id);
   const preparing = state.phase === 'preparing';
   return (
     <div
       role="status"
       aria-live="polite"
-      className="absolute -top-11 left-1/2 -translate-x-1/2 max-w-[calc(100%-1rem)] flex items-center gap-2.5 pl-3 pr-1.5 py-1.5 rounded-full glass-panel border border-white/15 shadow-dock text-[11.5px] animate-fade-in z-40"
+      style={{
+        borderColor: `color-mix(in srgb, ${colour} 55%, transparent)`,
+        boxShadow: `0 0 18px color-mix(in srgb, ${colour} 30%, transparent)`,
+      }}
+      className="absolute -top-11 left-1/2 -translate-x-1/2 max-w-[calc(100%-1rem)] flex items-center gap-2.5 pl-3 pr-1.5 py-1.5 rounded-full glass-panel border text-[11.5px] animate-fade-in z-40"
     >
       {preparing ? (
-        <Loader2 className="w-3.5 h-3.5 text-neutral-400 animate-spin flex-shrink-0" />
+        <Loader2 className="w-3.5 h-3.5 animate-spin flex-shrink-0" style={{ color: colour }} />
       ) : (
         <span className="flex items-end gap-[2px] h-3.5 flex-shrink-0" aria-hidden="true">
           {[0, 1, 2, 3].map((i) => (
             <span
               key={i}
-              className="w-[3px] rounded-full bg-accent animate-pulse"
-              style={{ height: `${[60, 100, 45, 80][i]}%`, animationDelay: `${i * 120}ms` }}
+              className="w-[3px] rounded-full animate-pulse"
+              style={{ height: `${[60, 100, 45, 80][i]}%`, animationDelay: `${i * 120}ms`, background: colour }}
             />
           ))}
         </span>
@@ -63,10 +84,11 @@ const SpeakingBar: React.FC = () => {
       <button
         type="button"
         onClick={stopSpeaking}
-        className="flex items-center gap-1 px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white flex-shrink-0"
+        className="w-6 h-6 rounded-full flex items-center justify-center text-red-400 hover:bg-red-500/15 flex-shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400/60"
         title={t('Stop reading aloud')}
+        aria-label={t('Stop reading aloud')}
       >
-        <Square className="w-2.5 h-2.5 fill-current" /> {t('Stop')}
+        <Square className="w-3 h-3 fill-current" />
       </button>
     </div>
   );
@@ -146,6 +168,11 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   }, [menuOpen]);
   const [isTyping, setIsTyping] = useState(false);
   const [inputText, setInputText] = useState(composerText);
+  // The text as of now, for dictation that ends and sends in one go (state
+  // may not have re-rendered yet when the recognizer's last words arrive).
+  const latestText = useRef(composerText);
+  latestText.current = inputText;
+  const sendAfterStop = useRef(false);
   const [isSending, setIsSending] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [showPlanPopover, setShowPlanPopover] = useState(false);
@@ -193,7 +220,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
     setTimeout(() => inputRef.current?.focus(), 50);
   };
 
-  async function finishRecording() {
+  async function finishRecording(thenSend = false) {
     const rec = recordingRef.current;
     if (!rec || !voiceSettings) return;
     recordingRef.current = null;
@@ -202,7 +229,11 @@ export const BottomDock: React.FC<BottomDockProps> = ({
     try {
       const blob = await rec.stop();
       const result = await transcribe(blob, voiceSettings, seconds);
-      if (result.text) appendDictation(result.text);
+      if (result.text && thenSend) {
+        const base = latestText.current.replace(/\s+$/, '');
+        void submitText(base ? `${base} ${result.text}` : result.text);
+      } else if (result.text) appendDictation(result.text);
+      else if (thenSend && latestText.current.trim()) void submitText(latestText.current);
       else onVoiceError?.(t('Nothing was heard. Try again a little closer to the mic.'));
     } catch (e) {
       onVoiceError?.(e instanceof Error ? e.message : t('Could not transcribe that.'));
@@ -285,9 +316,14 @@ export const BottomDock: React.FC<BottomDockProps> = ({
 
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!inputText.trim() || isSending || !onSendMessage) return;
+    await submitText(inputText);
+  };
 
-    const msg = inputText.trim();
+  /** Sends `text` as the message (what is typed, or what was just dictated). */
+  const submitText = async (text: string) => {
+    if (!text.trim() || isSending || !onSendMessage) return;
+
+    const msg = text.trim();
     // Sending ends dictation, so later words don't land in the next message.
     if (keepListeningRef.current) {
       keepListeningRef.current = false;
@@ -378,6 +414,10 @@ export const BottomDock: React.FC<BottomDockProps> = ({
           }
         }
         setIsListening(false);
+        if (sendAfterStop.current) {
+          sendAfterStop.current = false;
+          void submitText(latestText.current);
+        }
       };
       recognition.onerror = (event: any) => {
         const blocked = event?.error === 'not-allowed' || event?.error === 'service-not-allowed' || event?.error === 'audio-capture';
@@ -399,11 +439,10 @@ export const BottomDock: React.FC<BottomDockProps> = ({
         }
         transcript = transcript.trim();
         if (!transcript) return;
-        setInputText((prev) => {
-          const next = prev ? `${prev} ${transcript}` : transcript;
-          onComposerChange?.(next);
-          return next;
-        });
+        const next = latestText.current ? `${latestText.current} ${transcript}` : transcript;
+        latestText.current = next;
+        setInputText(next);
+        onComposerChange?.(next);
         setIsTyping(true);
       };
 
@@ -413,6 +452,25 @@ export const BottomDock: React.FC<BottomDockProps> = ({
       setIsListening(false);
     }
   };
+
+  /** Ends dictation and sends what was said, in one tap. */
+  const stopAndSend = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (recState === 'recording') {
+      void finishRecording(true);
+      return;
+    }
+    if (isListening) {
+      // The recognizer delivers its last words, then ends; onend sends.
+      sendAfterStop.current = true;
+      keepListeningRef.current = false;
+      recognitionRef.current?.stop();
+      return;
+    }
+    void submitText(inputText);
+  };
+
+  const dictating = isListening || recState === 'recording';
 
   return (
     <div className="w-full flex items-center justify-center pointer-events-auto relative">
@@ -482,7 +540,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
               {
                 key: 'approvals',
                 label: t('Approvals'),
-                icon: <CircleDashedCheck className="w-4 h-4" />,
+                icon: <ListChecks className="w-4 h-4" />,
                 meta: pendingApprovalsCount > 0 ? String(pendingApprovalsCount) : null,
                 run: () => onChangeTab('approvals'),
               },
@@ -639,13 +697,13 @@ export const BottomDock: React.FC<BottomDockProps> = ({
               onClick={toggleSpeech}
               disabled={recState === 'transcribing'}
               className={`w-7 h-7 rounded-full flex items-center justify-center transition-all ${
-                isListening || recState === 'recording'
-                  ? 'bg-red-500/20 text-red-400 animate-pulse'
+                dictating
+                  ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30'
                   : 'text-neutral-400 hover:text-white hover:bg-white/10'
               }`}
               title={
                 recState === 'recording'
-                  ? t('Recording… click to transcribe')
+                  ? t('Recording… click to stop and transcribe')
                   : recState === 'transcribing'
                   ? t('Transcribing…')
                   : isListening
@@ -662,20 +720,21 @@ export const BottomDock: React.FC<BottomDockProps> = ({
             >
               {recState === 'transcribing' ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : isListening || recState === 'recording' ? (
-                <MicOff className="w-3.5 h-3.5" />
+              ) : dictating ? (
+                <Square className="w-3 h-3 fill-current" />
               ) : (
                 <Mic className="w-3.5 h-3.5" />
               )}
             </button>
           )}
 
-          {inputText.trim() ? (
+          {inputText.trim() || dictating ? (
             <button
-              type="submit"
-              disabled={isSending}
+              type={dictating ? 'button' : 'submit'}
+              onClick={dictating ? stopAndSend : undefined}
+              disabled={isSending || recState === 'transcribing'}
               className="w-7 h-7 rounded-full bg-accent text-accent-fg flex items-center justify-center hover:bg-accent/90 active:scale-95 transition-all shadow-glow-white disabled:opacity-50 flex-shrink-0"
-              title={t('Send (Enter) · new line (Shift+Enter)')}
+              title={dictating ? t('Stop and send') : t('Send (Enter) · new line (Shift+Enter)')}
               aria-label={t('Send')}
             >
               {isSending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5 stroke-[2.5]" />}

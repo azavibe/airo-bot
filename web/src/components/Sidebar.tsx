@@ -4,7 +4,7 @@ import {
   Search,
   X,
   Settings,
-  CircleDashedCheck,
+  ListChecks,
   PanelLeftClose,
   PanelLeftOpen,
   LayoutGrid,
@@ -267,7 +267,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       tab: 'approvals',
       label: tr('Approvals'),
-      icon: <CircleDashedCheck className="w-4 h-4" />,
+      icon: <ListChecks className="w-4 h-4" />,
       meta:
         pendingApprovalsCount > 0 ? (
           <span className="text-[11px] bg-white/15 text-white px-1.5 rounded-full font-mono">{pendingApprovalsCount}</span>
