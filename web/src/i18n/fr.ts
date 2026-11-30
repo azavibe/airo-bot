@@ -493,7 +493,15 @@ const words: Dictionary = {
   "Drag onto the other panel, or click, to swap places": "Faites glisser sur l’autre panneau, ou cliquez, pour les échanger",
   "Hide {name}": "Masquer {name}",
   "Show {name}": "Afficher {name}",
-  "Swap the chat and the apps": "Échanger le chat et les apps"
+  "Swap the chat and the apps": "Échanger le chat et les apps",
+  "Attached files": "Fichiers joints",
+  "Attached: {files}": "Joint : {files}",
+  "Drop files to add them": "Déposez les fichiers pour les ajouter",
+  "I attached {files}. Please read what I added and tell me what is in it.": "J’ai joint {files}. Lisez ce que j’ai ajouté et dites-moi ce qu’il contient.",
+  "PDF, Word, text, CSV or HTML. Your bots can read them.": "PDF, Word, texte, CSV ou HTML. Vos bots peuvent les lire.",
+  "Remove {name}": "Retirer {name}",
+  "Set up your office first.": "Configurez d’abord votre bureau.",
+  "Up to {n} files go with one message.": "Jusqu’à {n} fichiers par message."
 };
 
 export default words;

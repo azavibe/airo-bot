@@ -44,6 +44,12 @@ app and the desktop app share one version number. A release is tagged
   book an appointment, plan a week of social posts, ask for a review.
   "Use this playbook" copies one into your playbooks to change as you like,
   with no email needed; running it needs your account.
+- Drag files onto the chat (or paste them into the message bar): they wait
+  as chips above it, and when you send, they're added to the office's
+  documents, so your bots can read them, and the message says what was
+  attached. PDF, Word (.docx), text, Markdown, CSV and HTML files, up to
+  8 MB each and five per message. Pictures can't be read yet, and the chat
+  says so.
 
 ### Fixed
 - The desktop window remembers how it was when you closed it: its size,
