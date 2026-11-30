@@ -38,7 +38,7 @@ pub const GUEST_DAYS: i64 = 30;
 /// Guests one address may start a day.
 const GUESTS_PER_ADDRESS_A_DAY: i64 = 5;
 /// The placeholder addresses guests get; nothing is ever sent to them.
-const GUEST_DOMAIN: &str = "guest.invalid";
+pub(crate) const GUEST_DOMAIN: &str = "guest.invalid";
 
 /// A guest's placeholder address: no mail goes there.
 pub fn is_guest_address(email: &str) -> bool {

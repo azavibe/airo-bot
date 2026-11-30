@@ -1,6 +1,6 @@
 import { recordTitle } from '../utils/format';
 import React, { useState } from 'react';
-import { ChevronDown, ChevronRight, CheckCircle2, Zap, Maximize2, Plus } from 'lucide-react';
+import { ChevronDown, ChevronRight, CheckCircle2, Zap, Maximize2, Plus, Cloud } from 'lucide-react';
 import { OfficeApp, OfficeRecord, Approval, WorkspaceWallet } from '../types';
 import type { Tab } from '../App';
 import { formatCredits } from '../utils/format';
@@ -14,6 +14,8 @@ interface AppsPanelProps {
    *  footer is the way to an account instead. */
   guest?: boolean;
   onCreateAccount?: () => void;
+  /** On the desktop, before it signs in to Airobot Cloud: the way there. */
+  onOpenCloud?: () => void;
   /** The office whose apps these are. */
   officeName?: string;
   apps: OfficeApp[];
@@ -106,6 +108,7 @@ export const AppsPanel: React.FC<AppsPanelProps> = ({
   localMode = false,
   guest = false,
   onCreateAccount,
+  onOpenCloud,
   onNavigateTab,
 }) => {
   const [subTab, setSubTab] = useState<'Apps' | 'Approvals'>('Apps');
@@ -261,8 +264,26 @@ export const AppsPanel: React.FC<AppsPanelProps> = ({
       </div>
 
       {/* Footer, level with the dock and sidebar profile row: the credit
-          balance. On this computer there are no credits, so no footer (it
-          only said "AI on this computer" and led nowhere useful). */}
+          balance. On this computer there are no credits; until it signs in
+          to Airobot Cloud, the footer is the way there. */}
+      {localMode && onOpenCloud && (
+        <div className="panel-footer w-full px-5 justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <Cloud className="w-3.5 h-3.5 text-sky-300 flex-shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <div className="text-[12px] font-semibold text-white truncate">{t('Your office, everywhere you are')}</div>
+              <div className="text-[10px] text-neutral-400 truncate">{t('Phone, web, and bots that keep working.')}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenCloud}
+            className="px-3 py-1.5 rounded-full bg-accent text-accent-fg text-[11px] font-semibold hover:bg-accent/90 transition-colors flex-shrink-0"
+          >
+            {t('Airobot Cloud')}
+          </button>
+        </div>
+      )}
       {!localMode && guest && (
         <div className="panel-footer w-full px-5 justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
@@ -291,10 +312,12 @@ export const AppsPanel: React.FC<AppsPanelProps> = ({
           <Zap className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
           <div>
             <div className="text-[12px] font-semibold text-white">
-              {t('{n} credits', { n: formatCredits(wallet?.credit_balance) })}
+              {wallet?.unlimited ? t('Unlimited credits') : t('{n} credits', { n: formatCredits(wallet?.credit_balance) })}
             </div>
             <div className="text-[10px] text-neutral-400">
-              {wallet
+              {wallet?.unlimited
+                ? t('{used} used today', { used: formatCredits(wallet.credits_burned_today) })
+                : wallet
                 ? t('{used} of {max} used today', {
                     used: formatCredits(wallet.credits_burned_today),
                     max: formatCredits(wallet.max_daily_credit_burn),

@@ -396,6 +396,12 @@ pub async fn current_user(
                     .bind(user.id)
                     .fetch_one(&state.pool)
                     .await?;
+            // On the desktop: the Airobot Cloud account it syncs with, if any.
+            let cloud = if state.config.local.is_some() {
+                crate::sync::linked_cloud(&state.pool).await
+            } else {
+                None
+            };
             Ok(Json(json!({
             "authenticated": true,
             "id": user.id,
@@ -408,6 +414,7 @@ pub async fn current_user(
             "ui_theme": ui_theme,
             "ui_language": ui_language,
             "local_mode": state.config.local.is_some(),
+            "cloud": cloud,
             // A guest account (trying Airobot before signing up).
             "guest": user.is_guest(),
             "guest_until": user.guest_until,

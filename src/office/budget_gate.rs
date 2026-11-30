@@ -8,6 +8,26 @@ pub use crate::office::spend::Spender;
 pub const FLAT_CALL_CREDITS: i64 = 25;
 
 /// The limit the next flat-rate call would hit, if any.
+/// Whether an office belongs to one of the platform's owners: its admins,
+/// or an address in `OWNER_EMAILS`. Their offices aren't limited by
+/// credits (see `check_and_deduct`).
+pub async fn owned_by_platform_owner<'e, E>(db: E, workspace_id: Uuid) -> Result<bool, sqlx::Error>
+where
+    E: sqlx::PgExecutor<'e>,
+{
+    let owners: Vec<String> = crate::config::owner_emails().to_vec();
+    let owner: Option<bool> = sqlx::query_scalar(
+        "SELECT u.is_admin OR lower(u.email) = ANY($2)
+         FROM workspaces w JOIN users u ON u.id = w.owner_user_id
+         WHERE w.id = $1 AND u.guest_until IS NULL",
+    )
+    .bind(workspace_id)
+    .bind(&owners)
+    .fetch_optional(db)
+    .await?;
+    Ok(owner.unwrap_or(false))
+}
+
 pub fn next_call_limit(balance: i64, burned_today: i64, max_daily: i64) -> Option<LimitHit> {
     if balance < FLAT_CALL_CREDITS {
         Some(LimitHit::Balance)
@@ -150,11 +170,14 @@ pub async fn apply_credit_charge(
     idempotency_key: Option<&str>,
     spender: Spender,
 ) -> Result<(i64, Uuid), sqlx::Error> {
+    // An owner's office is never limited: the charge is recorded (what the
+    // platform spends), but the balance stays as it is.
+    let unlimited = owned_by_platform_owner(&mut **tx, workspace_id).await?;
     // 1. Update wallet balance and today's burn atomically
     let remaining_balance: i64 = sqlx::query_scalar(
         r#"
         UPDATE workspace_wallets
-        SET credit_balance = credit_balance - $1,
+        SET credit_balance = credit_balance - CASE WHEN $3 THEN 0 ELSE $1 END,
             credits_burned_today = credits_burned_today + $1,
             updated_at = NOW()
         WHERE workspace_id = $2
@@ -163,6 +186,7 @@ pub async fn apply_credit_charge(
     )
     .bind(credits)
     .bind(workspace_id)
+    .bind(unlimited)
     .fetch_one(&mut **tx)
     .await?;
 
@@ -234,10 +258,13 @@ pub async fn check_and_deduct(
     .fetch_one(&mut *tx)
     .await?;
 
+    // The platform's owners never run out (the costs are theirs anyway);
+    // their own caps per office and bot below still apply.
+    let unlimited = owned_by_platform_owner(&mut *tx, workspace_id).await?;
     let policy = BudgetPolicy {
-        credit_balance: balance,
+        credit_balance: if unlimited { i64::MAX / 4 } else { balance },
         credits_burned_today: burned_today,
-        max_daily_credit_burn: max_daily,
+        max_daily_credit_burn: if unlimited { i64::MAX / 4 } else { max_daily },
         cost_approval_threshold: 200,
         is_paused: false,
     };
@@ -327,15 +354,17 @@ pub async fn refund_credit_charge(
         return Ok(());
     }
     let mut tx = pool.begin().await?;
+    let unlimited = owned_by_platform_owner(&mut *tx, workspace_id).await?;
     sqlx::query(
         "UPDATE workspace_wallets
-         SET credit_balance = credit_balance + $1,
+         SET credit_balance = credit_balance + CASE WHEN $3 THEN 0 ELSE $1 END,
              credits_burned_today = GREATEST(credits_burned_today - $1, 0),
              updated_at = now()
          WHERE workspace_id = $2",
     )
     .bind(proposal.estimated_credits)
     .bind(workspace_id)
+    .bind(unlimited)
     .execute(&mut *tx)
     .await?;
     sqlx::query(

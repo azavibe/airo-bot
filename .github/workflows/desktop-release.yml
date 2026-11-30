@@ -20,6 +20,13 @@
 # SmartScreen asks once. To sign, add the Apple and Windows signing
 # secrets described at https://v2.tauri.app/distribute/sign/ and pass them
 # in the tauri-action step's env.
+#
+# In-app updates: with the update signing key in the repository's secrets
+# (TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD, and its
+# public half as AIROBOT_UPDATER_PUBKEY; see deploy/README.md), each
+# installer also gets a signed update file, and the last job publishes
+# latest.json, which the app reads to update itself. Without them the app
+# still works and offers the download in the browser instead.
 name: Desktop Release
 
 on:
@@ -151,6 +158,28 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
+      # In-app updates: the app carries the public key that checks update
+      # files, and the build signs them, only when the key is in secrets.
+      - name: Turn on in-app updates
+        shell: bash
+        env:
+          UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          UPDATER_PUBKEY: ${{ secrets.AIROBOT_UPDATER_PUBKEY }}
+        run: |
+          if [ -z "$UPDATER_KEY" ] || [ -z "$UPDATER_PUBKEY" ]; then
+            echo "::warning::In-app updates are off: add TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD and AIROBOT_UPDATER_PUBKEY to the repository's secrets (deploy/README.md)."
+            exit 0
+          fi
+          node -e '
+            const fs = require("fs");
+            const p = "src-tauri/tauri.conf.json";
+            const c = JSON.parse(fs.readFileSync(p, "utf8"));
+            c.bundle.createUpdaterArtifacts = true;
+            c.plugins.updater.pubkey = process.env.UPDATER_PUBKEY.trim();
+            fs.writeFileSync(p, JSON.stringify(c, null, 2) + "\n");
+          '
+          echo "In-app updates on: update files are signed."
+
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # stable (pinned commit)
         with:
           toolchain: stable
@@ -220,8 +249,15 @@ jobs:
           # Unset: Google is set up in the app's Settings instead.
           AIROBOT_GOOGLE_DESKTOP_CLIENT_ID: ${{ secrets.AIROBOT_GOOGLE_DESKTOP_CLIENT_ID }}
           AIROBOT_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.AIROBOT_GOOGLE_DESKTOP_CLIENT_SECRET }}
+          # Signs the update files (only made when in-app updates are on).
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: src-tauri
+          # latest.json is made once, by the last job, from every
+          # platform's signature: three builds writing it at once could
+          # each drop the others' entries.
+          uploadUpdaterJson: false
           tauriScript: npx --yes @tauri-apps/cli@2.12.4
           args: ${{ matrix.args }}
           tagName: v__VERSION__
@@ -237,3 +273,40 @@ jobs:
             Dictation and spoken replies are in Settings → Voice.
           releaseDraft: false
           prerelease: true
+
+  # What the app reads to update itself: the newest version and, for each
+  # computer, its signed update file. Made after every build has uploaded
+  # its files, from the signatures on the release.
+  updater-manifest:
+    name: In-app update manifest
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.release.target_commitish || '' }}
+
+      - name: Publish latest.json
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_RELEASE: ${{ github.event.inputs.release }}
+        run: |
+          set -euo pipefail
+          files=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' src-tauri/tauri.conf.json | head -1)
+          case "$GITHUB_EVENT_NAME" in
+            release) want="$RELEASE_TAG" ;;
+            push) want="$GITHUB_REF_NAME" ;;
+            *) want="${INPUT_RELEASE:-v$files}" ;;
+          esac
+          tag="v${want#v}"
+          mkdir -p "$RUNNER_TEMP/sigs"
+          if ! gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.sig' --dir "$RUNNER_TEMP/sigs"; then
+            echo "::notice::No signed update files on $tag, so no latest.json: in-app updates stay off until the signing secrets are added."
+            exit 0
+          fi
+          node scripts/updater-manifest.mjs "$RUNNER_TEMP/sigs" "$GITHUB_REPOSITORY" "$tag" > "$RUNNER_TEMP/latest.json"
+          cat "$RUNNER_TEMP/latest.json"
+          gh release upload "$tag" "$RUNNER_TEMP/latest.json" --repo "$GITHUB_REPOSITORY" --clobber

@@ -22,6 +22,8 @@
     "allow-desktop-info",
     "allow-desktop-set-mode",
     "allow-open-external",
+    "allow-desktop-update-check",
+    "allow-desktop-update-install",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize",
     "core:window:allow-minimize",

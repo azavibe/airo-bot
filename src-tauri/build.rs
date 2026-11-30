@@ -17,6 +17,8 @@ const COMMANDS: &[&str] = &[
     "desktop_info",
     "desktop_set_mode",
     "open_external",
+    "desktop_update_check",
+    "desktop_update_install",
 ];
 
 fn main() {

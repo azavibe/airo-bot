@@ -204,7 +204,15 @@ export const BotsView: React.FC<BotsViewProps> = ({
       </div>
       {(wallet || webUsage) && (
         <div className="glass-card p-4 space-y-3">
-          {wallet && (
+          {wallet && wallet.unlimited && (
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-neutral-300 font-medium flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 text-amber-400" /> Unlimited credits
+              </span>
+              <span className="text-neutral-400 font-mono">{formatCredits(wallet.credits_burned_today)} today</span>
+            </div>
+          )}
+          {wallet && !wallet.unlimited && (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-neutral-300 font-medium flex items-center gap-1.5">

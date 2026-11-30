@@ -76,6 +76,28 @@ pub struct Config {
     pub update_feed: Option<String>,
 }
 
+/// The people who own this Airobot (`OWNER_EMAILS`, comma-separated, read
+/// once): always its admins, and never limited by credits, since the
+/// platform's AI costs are theirs anyway. Kept in the server's environment,
+/// never in the repository. Lowercase.
+pub fn owner_emails() -> &'static [String] {
+    static OWNERS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    OWNERS.get_or_init(|| parse_owner_emails(&std::env::var("OWNER_EMAILS").unwrap_or_default()))
+}
+
+fn parse_owner_emails(raw: &str) -> Vec<String> {
+    raw.split([',', ';', ' '])
+        .map(|e| e.trim().to_lowercase())
+        .filter(|e| e.contains('@') && !e.ends_with(&format!("@{}", crate::guest::GUEST_DOMAIN)))
+        .collect()
+}
+
+/// Whether `email` is one of [`owner_emails`].
+pub fn is_owner_email(email: &str) -> bool {
+    let email = email.trim().to_lowercase();
+    owner_emails().contains(&email)
+}
+
 /// The update feed from the environment (see `Config::update_feed`).
 pub fn update_feed_from_env() -> Option<String> {
     if std::env::var("UPDATE_CHECK").is_ok_and(|v| v.eq_ignore_ascii_case("off")) {
@@ -204,5 +226,21 @@ mod tests {
         cfg.from = "test@example.com".into();
         cfg.port = 0;
         assert!(cfg.validate().is_err());
+    }
+}
+
+#[cfg(test)]
+mod owner_tests {
+    use super::parse_owner_emails;
+
+    #[test]
+    fn owner_emails_are_read_loosely_and_lowercased() {
+        assert_eq!(
+            parse_owner_emails(
+                " Ana@Example.com, ben@example.com;not-an-email guest-1@guest.invalid "
+            ),
+            ["ana@example.com", "ben@example.com"]
+        );
+        assert!(parse_owner_emails("").is_empty());
     }
 }

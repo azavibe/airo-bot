@@ -626,6 +626,102 @@ pub mod commands {
         Ok(())
     }
 
+    /// Whether this build can install updates itself: releases are signed
+    /// and the app carries the key to check them (`plugins.updater.pubkey`,
+    /// set by the release workflow when the signing secrets exist).
+    fn updates_signed(app: &AppHandle) -> bool {
+        app.config()
+            .plugins
+            .0
+            .get("updater")
+            .and_then(|u| u.get("pubkey"))
+            .and_then(|k| k.as_str())
+            .is_some_and(|k| !k.trim().is_empty())
+    }
+
+    /// Whether a newer Airobot can be installed from inside the app. A
+    /// build without the signing key answers `supported: false`, and the
+    /// app offers the download in the browser instead.
+    #[tauri::command]
+    pub async fn desktop_update_check(app: AppHandle) -> Result<serde_json::Value, String> {
+        use tauri_plugin_updater::UpdaterExt;
+        let version = app.package_info().version.to_string();
+        if !updates_signed(&app) {
+            return Ok(
+                serde_json::json!({ "supported": false, "available": false, "version": version }),
+            );
+        }
+        let update = app
+            .updater()
+            .map_err(|e| e.to_string())?
+            .check()
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(serde_json::json!({
+            "supported": true,
+            "available": update.is_some(),
+            "version": version,
+        }))
+    }
+
+    /// Installs the newer Airobot from inside the app: downloads it
+    /// (progress as `desktop-update` events), checks its signature, stops
+    /// this computer's database so its files can be replaced, installs it
+    /// and starts the new version. On Windows the installer runs without
+    /// questions and starts the app again itself.
+    #[tauri::command]
+    pub async fn desktop_update_install(
+        app: AppHandle,
+        desktop: State<'_, Arc<DesktopState>>,
+    ) -> Result<(), String> {
+        use tauri::Emitter;
+        use tauri_plugin_updater::UpdaterExt;
+        if !updates_signed(&app) {
+            return Err("this build can't install updates itself".into());
+        }
+        let update = app
+            .updater()
+            .map_err(|e| e.to_string())?
+            .check()
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "Airobot is up to date.".to_string())?;
+        let progress = app.clone();
+        let finished = app.clone();
+        let mut downloaded: u64 = 0;
+        let bytes = update
+            .download(
+                move |chunk, total| {
+                    downloaded += chunk as u64;
+                    let _ = progress.emit(
+                        "desktop-update",
+                        serde_json::json!({ "phase": "downloading", "downloaded": downloaded, "total": total }),
+                    );
+                },
+                move || {
+                    let _ = finished.emit("desktop-update", serde_json::json!({ "phase": "installing" }));
+                },
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        log::info!(
+            "[Update] downloaded {} {}; installing",
+            update.version,
+            update.target
+        );
+        // The database runs from the app's own folder: stop it first so the
+        // installer can replace its files.
+        let server = desktop.server.lock().await.take();
+        if let Some(server) = server {
+            server.stop().await;
+        }
+        if let Err(error) = update.install(&bytes) {
+            // Start again as it was, rather than carry on without a database.
+            log::error!("[Update] install failed: {error}");
+        }
+        app.restart()
+    }
+
     /// Opens a web address in the person's own browser. Sign-in pages such
     /// as Google's refuse to load inside an app window, so connecting Gmail
     /// signs in there and comes back to this app's local server. Only
@@ -886,6 +982,8 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             let _ = create_or_focus_window(app);
         }))
+        // Updates installed from inside the app (see `desktop_update_install`).
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Arc::clone(&bot_state))
         .manage(Arc::new(DesktopState::default()))
         .invoke_handler(tauri::generate_handler![
@@ -896,7 +994,9 @@ pub fn run() {
             commands::local_bot_forget,
             commands::desktop_info,
             commands::desktop_set_mode,
-            commands::open_external
+            commands::open_external,
+            commands::desktop_update_check,
+            commands::desktop_update_install
         ])
         .setup(|app| {
             // Always on, so a problem on someone's computer can be read from

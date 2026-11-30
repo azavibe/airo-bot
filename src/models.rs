@@ -606,4 +606,7 @@ pub struct WorkspaceWallet {
     pub web_runs_today: i64,
     #[sqlx(skip)]
     pub web_runs_limit: i64,
+    /// The platform's owner: never limited by credits.
+    #[sqlx(skip)]
+    pub unlimited: bool,
 }

@@ -118,6 +118,8 @@ async fn the_window_signs_in_the_owner_and_nothing_else_can(pool: PgPool) {
     assert_eq!(me.body["email"], LOCAL_OWNER_EMAIL);
     assert_eq!(me.body["local_mode"], true);
     assert_eq!(me.body["is_admin"], true);
+    // Not linked to Airobot Cloud yet: the app shows a guest.
+    assert!(me.body["cloud"].is_null(), "{:?}", me.body);
 
     // A page that reaches this port under another name (DNS rebinding) is
     // turned away before any handler runs, even with the session cookie.

@@ -97,6 +97,14 @@ pub(crate) async fn is_effective_admin(pool: &sqlx::PgPool, user: &User) -> Resu
     if user.is_admin {
         return Ok(true);
     }
+    // An owner named in the server's environment, kept as an admin too.
+    if crate::config::is_owner_email(&user.email) {
+        sqlx::query("UPDATE users SET is_admin = TRUE, updated_at = now() WHERE id = $1")
+            .bind(user.id)
+            .execute(pool)
+            .await?;
+        return Ok(true);
+    }
     let admin_count: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE is_admin AND deleted_at IS NULL")
             .fetch_one(pool)

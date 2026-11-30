@@ -1487,6 +1487,15 @@ struct LinkRow {
     last_error: Option<String>,
 }
 
+/// The cloud account this desktop syncs with, once linked: its address and
+/// the person's handle there (for the app to show who it belongs to).
+pub async fn linked_cloud(pool: &PgPool) -> Option<Value> {
+    let link = link_of(pool).await.ok().flatten()?;
+    link.key_encrypted
+        .is_some()
+        .then(|| json!({ "url": link.cloud_url, "handle": link.cloud_handle }))
+}
+
 async fn link_of(pool: &PgPool) -> Result<Option<LinkRow>, sqlx::Error> {
     sqlx::query_as::<_, LinkRow>(
         "SELECT id, owner_user_id, cloud_url, cloud_user_id, cloud_handle, key_encrypted,

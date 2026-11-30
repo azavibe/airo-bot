@@ -8,6 +8,13 @@ app and the desktop app share one version number. A release is tagged
 ## Unreleased
 
 ### Added
+- The desktop app updates itself. When a new version is out, the title bar
+  says **Updates available**; one click downloads it inside the app with a
+  progress bar, installs it without questions and restarts Airobot. (Needs
+  the update signing key in the release workflow's secrets; see
+  `deploy/README.md`. Install the first such release by hand once.)
+- `OWNER_EMAILS` on the server names the platform's owners: always its
+  admins, and never limited by credits (what they spend is still recorded).
 - Try everything without an account. The first time someone who isn't
   signed in makes something (an office, a bot, an app, a contact, a
   playbook), they get a guest office: no email, everything works except AI
@@ -38,6 +45,15 @@ app and the desktop app share one version number. A release is tagged
   with no email needed; running it needs your account.
 
 ### Changed
+- The desktop app no longer pretends to be signed in as "@you": until it
+  signs in to Airobot Cloud it shows **Guest**, with one button to sign in
+  (or create an account) in the browser and keep this computer's offices in
+  sync with the web. Once linked it shows your cloud handle. There's no
+  Sign out on the desktop, since there's nothing to sign out of.
+- Settings → Admin is now **Settings → Platform**, and admins are shown as
+  **Owner**.
+- Airo answers with `deepseek/deepseek-v4.1-flash-1017` unless another
+  model is set in Settings → Platform → Front desk.
 - Airo is on from the start, answering from the starter facts until the
   admin chooses an office for it.
 - Appearance saves itself as you change it; no Save button. Reset to

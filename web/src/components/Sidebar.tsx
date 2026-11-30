@@ -227,11 +227,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
       { label: tr('Delete room'), danger: true, onSelect: () => onDeleteRoom(t) },
     ];
   };
+  // Who this is: a person with an account shows their handle; a visitor,
+  // a guest account, and the desktop app before it signs in to Airobot
+  // Cloud show "Guest" (the desktop has no account of its own).
   const isAuthenticated = userProfile?.authenticated ?? false;
-  const displayHandle = isTrial
+  const cloudHandle = localMode ? userProfile?.cloud?.handle ?? null : null;
+  const hasAccount = isAuthenticated && !isTrial && (!localMode || !!userProfile?.cloud);
+  const displayHandle = localMode
+    ? cloudHandle ?? tr('Guest')
+    : isTrial
     ? tr('Guest')
-    : userProfile?.handle || (userProfile?.email ? userProfile.email.split('@')[0] : 'you');
-  const avatarLetter = (displayHandle || 'Y').charAt(0).toUpperCase();
+    : userProfile?.handle || (userProfile?.email ? userProfile.email.split('@')[0] : tr('Guest'));
+  const avatarLetter = hasAccount ? (displayHandle || 'G').charAt(0).toUpperCase() : 'G';
+  const accountHint = !hasAccount
+    ? localMode
+      ? tr('Sign in to Airobot Cloud & settings')
+      : tr('Sign up, sign in & settings')
+    : tr('Account & settings');
   const [collapsed, setCollapsed] = useState<string[]>(loadCollapsed);
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -380,7 +392,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             aria-label={tr('Account & settings')}
           >
             <span className="w-8 h-8 rounded-full bg-white/10 border border-white/15 flex items-center justify-center text-xs font-semibold text-white">
-              {isAuthenticated ? avatarLetter : 'G'}
+              {avatarLetter}
             </span>
           </button>
         </div>
@@ -642,15 +654,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <span className="flex items-center gap-2.5 min-w-0">
             <span className="w-8 h-8 rounded-full bg-white/10 border border-white/15 flex items-center justify-center flex-shrink-0 text-xs font-semibold text-white">
-              {isAuthenticated ? avatarLetter : 'G'}
+              {avatarLetter}
             </span>
             <span className="min-w-0">
               <span className="block text-[13px] font-medium text-white truncate">
-                {isAuthenticated && !isTrial ? `@${displayHandle}` : tr('Guest')}
+                {hasAccount ? `@${displayHandle}` : tr('Guest')}
               </span>
-              <span className="block text-[11px] text-neutral-400 truncate">
-                {isAuthenticated && !isTrial ? tr('Account & settings') : tr('Sign up, sign in & settings')}
-              </span>
+              <span className="block text-[11px] text-neutral-400 truncate">{accountHint}</span>
             </span>
           </span>
           <Settings className="w-4 h-4 text-neutral-400 flex-shrink-0" aria-hidden="true" />

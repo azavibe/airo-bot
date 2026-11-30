@@ -9,12 +9,13 @@ export const SETTINGS_PATHS: Record<SettingsSection, string> = {
   appearance: '/settings/appearance',
   voice: '/settings/voice',
   connections: '/settings/connections',
-  admin: '/settings/admin',
+  admin: '/settings/platform',
 };
 
 export const settingsSectionFromPath = (path: string): SettingsSection => {
   if (path.startsWith('/connections') || path.startsWith('/settings/connections')) return 'connections';
-  if (path === '/admin' || path.startsWith('/admin/') || path.startsWith('/settings/admin')) return 'admin';
+  if (path === '/admin' || path.startsWith('/admin/') || path.startsWith('/settings/admin') || path.startsWith('/settings/platform'))
+    return 'admin';
   if (path.startsWith('/settings/appearance')) return 'appearance';
   if (path.startsWith('/settings/voice')) return 'voice';
   return 'account';

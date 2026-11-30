@@ -1757,6 +1757,7 @@ export const App: React.FC = () => {
                   localMode={!!userProfile?.local_mode}
                   guest={isGuest || isTrial}
                   onCreateAccount={() => openAuth('start')}
+                  onOpenCloud={userProfile?.local_mode && !userProfile.cloud ? () => openSettings('account') : undefined}
                   onNavigateTab={handleTabChange}
                 />
               </div>

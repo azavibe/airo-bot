@@ -1332,11 +1332,17 @@ pub async fn get_workspace_wallet(
         .bind(workspace_id)
         .fetch_one(&state.pool)
         .await?;
-    wallet.limit_reached = crate::office::budget_gate::next_call_limit(
-        wallet.credit_balance,
-        wallet.credits_burned_today,
-        wallet.max_daily_credit_burn,
-    );
+    wallet.unlimited =
+        crate::office::budget_gate::owned_by_platform_owner(&state.pool, workspace_id).await?;
+    wallet.limit_reached = if wallet.unlimited {
+        None
+    } else {
+        crate::office::budget_gate::next_call_limit(
+            wallet.credit_balance,
+            wallet.credits_burned_today,
+            wallet.max_daily_credit_burn,
+        )
+    };
     wallet.upgrade_url = state.config.upgrade_url.clone();
     wallet.web_runs_today = crate::web::runs_today(&state.pool, workspace_id).await?;
     wallet.web_runs_limit = if state.config.web.enabled {
