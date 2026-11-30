@@ -45,6 +45,12 @@ app and the desktop app share one version number. A release is tagged
   with no email needed; running it needs your account.
 
 ### Changed
+- The server updates itself: `deploy/update.sh --nightly` (turned on by
+  install.sh) checks every night, and only when there's a new release backs
+  up the database and restarts on it. `AIROBOT_VERSION=latest` stays as it
+  is; nothing to edit for a release.
+- A release tag written loosely (`v.0.9.0`, `V0.9.0`, `0.9.0`) builds and
+  publishes like `v0.9.0`, and the installers go to that release.
 - The desktop app no longer pretends to be signed in as "@you": until it
   signs in to Airobot Cloud it shows **Guest**, with one button to sign in
   (or create an account) in the browser and keep this computer's offices in

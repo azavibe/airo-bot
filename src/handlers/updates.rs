@@ -81,10 +81,12 @@ fn remembered() -> &'static Mutex<Remembered> {
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Numeric parts of `1.2.3` or `v1.2.3-beta.1`, and whether it is a
-/// pre-release (which sorts before the release of the same numbers).
+/// Numeric parts of `1.2.3` or `v1.2.3-beta.1` (a tag written loosely,
+/// `v.1.2.3` or `V1.2.3`, too), and whether it is a pre-release (which
+/// sorts before the release of the same numbers).
 fn parse_version(v: &str) -> Option<(Vec<u64>, bool)> {
-    let v = v.trim().trim_start_matches('v');
+    let v = v.trim().trim_start_matches(['v', 'V']);
+    let v = v.strip_prefix('.').unwrap_or(v);
     let (core, pre) = match v.split_once('-') {
         Some((core, _)) => (core, true),
         None => (v, false),
@@ -218,6 +220,10 @@ mod tests {
         assert!(!is_newer("0.7.0", "0.7.1"));
         assert!(!is_newer("1.0.0-beta.1", "1.0.0"));
         assert!(!is_newer("latest", "0.7.1"));
+        // A tag written loosely is still the version it names.
+        assert!(is_newer("v.0.9.0", "0.8.3"));
+        assert!(is_newer("V0.9.0", "0.8.3"));
+        assert!(!is_newer("v..0.9.0", "0.8.3"));
     }
 
     #[test]

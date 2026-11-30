@@ -1,7 +1,7 @@
 // Builds latest.json, the file the desktop app reads to update itself
 // (the Tauri updater's static format), from a release's update signatures.
 //
-//   node scripts/updater-manifest.mjs <dir with *.sig> <owner/repo> <tag>
+//   node scripts/updater-manifest.mjs <dir with *.sig> <owner/repo> <tag> [version]
 //
 // Each signature sits next to the update file it signs on the release
 // (Airobot_aarch64.app.tar.gz.sig signs Airobot_aarch64.app.tar.gz). The
@@ -26,7 +26,10 @@ export function platformsOf(name) {
   return [];
 }
 
-export function manifest(signatures, repo, tag, now = new Date()) {
+/** v0.9.0, v.0.9.0, V0.9.0 and 0.9.0 are all version 0.9.0. */
+export const versionOf = (tag) => tag.replace(/^[vV]?\.?/, '');
+
+export function manifest(signatures, repo, tag, version = versionOf(tag), now = new Date()) {
   const platforms = {};
   for (const [file, signature] of signatures) {
     for (const platform of platformsOf(file)) {
@@ -36,15 +39,15 @@ export function manifest(signatures, repo, tag, now = new Date()) {
       };
     }
   }
-  return { version: tag.replace(/^v/, ''), notes: '', pub_date: now.toISOString(), platforms };
+  return { version, notes: '', pub_date: now.toISOString(), platforms };
 }
 
-const [dir, repo, tag] = process.argv.slice(2);
+const [dir, repo, tag, version] = process.argv.slice(2);
 if (dir && repo && tag) {
   const signatures = readdirSync(dir)
     .filter((name) => name.endsWith('.sig'))
     .map((name) => [name.slice(0, -'.sig'.length), readFileSync(join(dir, name), 'utf8')]);
-  const out = manifest(signatures, repo, tag);
+  const out = manifest(signatures, repo, tag, version || versionOf(tag));
   if (Object.keys(out.platforms).length === 0) {
     console.error(`No update files among: ${signatures.map(([f]) => f).join(', ') || 'none'}`);
     process.exit(1);
