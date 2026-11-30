@@ -489,7 +489,11 @@ const words: Dictionary = {
   "What would be better? (optional)": "Как было бы лучше? (необязательно)",
   "Send feedback": "Отправить отзыв",
   "Recording… click to stop and transcribe": "Запись… нажмите, чтобы остановить и расшифровать",
-  "Stop and send": "Остановить и отправить"
+  "Stop and send": "Остановить и отправить",
+  "Drag onto the other panel, or click, to swap places": "Перетащите на другую панель или нажмите, чтобы поменять местами",
+  "Hide {name}": "Скрыть {name}",
+  "Show {name}": "Показать {name}",
+  "Swap the chat and the apps": "Поменять местами чат и приложения"
 };
 
 export default words;

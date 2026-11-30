@@ -7,6 +7,7 @@ app and the desktop app share one version number. A release is tagged
 
 ## Unreleased
 
+
 ### Added
 - The desktop app updates itself. When a new version is out, the title bar
   says **Updates available**; one click downloads it inside the app with a
@@ -68,8 +69,28 @@ app and the desktop app share one version number. A release is tagged
 - Saving your OpenRouter key in Settings → Account said "invalid form body"
   and saved nothing. It now saves (encrypted), is used by all your bots,
   and saving again replaces it.
+- Voice models are simpler: a downloaded model shows **Ready** (no Load and
+  Unload buttons; it loads itself when used), and the app asks the browser
+  to keep downloads so they aren't fetched again. **Unload model** (was
+  "Keep models in memory") moved to the bottom of Voice, next to its
+  choices, from **Immediately** to **Never**. "Local neural voice" is
+  **Natural voice**.
+- Saving your OpenRouter key in Settings → Account said "invalid form body"
+  and saved nothing. It now saves (encrypted), is used by all your bots,
+  and saving again replaces it.
+- Playbooks written on the Workflows page can be run: their numbered lines
+  become the steps. Before, Run said the playbook had no steps.
 
 ### Changed
+- The chat and the apps can trade places: drag a panel's grip (the small
+  bar at its top edge) onto the other, or click it, and the apps sit in the
+  middle with the chat at the side. The panel on the right has a handle on
+  the seam that folds it into a slim rail and back, so the other one fills
+  the space without opening another page. The left sidebar stays where it
+  is, and the choice is remembered on this device.
+- Cards inside apps (leads, metrics, charts) are raised off a darker lane,
+  with a clear edge and shadow, so each one reads on its own instead of
+  blending into the panel.
 - A bot's reply has small icons under it, not a menu on top: copy, read
   aloud, and **⋯** with **Give feedback…** and **Delete message**.
   Feedback isn't a thumb up or down: say what was wrong (and what would be
@@ -105,10 +126,6 @@ app and the desktop app share one version number. A release is tagged
   account, instead of showing an empty credit balance.
 - Guests can write and edit playbooks; running, publishing and commenting
   wait until they create their account.
-
-### Fixed
-- Playbooks written on the Workflows page can be run: their numbered lines
-  become the steps. Before, Run said the playbook had no steps.
 
 ## 0.8.2 — 2026-11-29
 

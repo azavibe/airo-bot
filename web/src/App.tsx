@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import { Sidebar } from './components/Sidebar';
+import { ChatAppsSplit } from './components/ChatAppsSplit';
 import { ChatStream } from './components/ChatStream';
 import { AppsPanel } from './components/AppsPanel';
 import { AuthModal } from './components/AuthModal';
@@ -1685,12 +1686,12 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        {/* Center / Main Column */}
+        {/* Center / Main Column: the chat and the apps, which can trade places */}
         {!isOnboardOpen && activeTab === 'chat' && (
-          <>
-            {/* Center Column: Chat Stream (col-span-5) */}
-            <div className={`h-full min-h-0 col-span-12 overflow-hidden ${sidebarRail ? 'md:col-span-6' : 'md:col-span-5'}`}>
-              <div className="glass-panel h-full min-h-0 overflow-hidden flex flex-col">
+          <ChatAppsSplit
+            className={`col-span-12 ${wideSpan}`}
+            chat={
+              <>
                 {showDesk ? (
                   <FrontDeskChat
                     desk={desk}
@@ -1741,12 +1742,10 @@ export const App: React.FC = () => {
                   }}
                 />
                 )}
-              </div>
-            </div>
-
-            {/* Right Column: Dash / Apps Panel (col-span-4) */}
-            <div className={`h-full min-h-0 hidden md:block overflow-hidden ${sidebarRail ? 'md:col-span-5' : 'md:col-span-4'}`}>
-              <div className="glass-panel h-full min-h-0 overflow-hidden flex flex-col">
+                            </>
+            }
+            apps={
+              <>
                 <AppsPanel
                   apps={apps.filter((a) => !a.archived_at)}
                   officeName={(activeOffice ?? offices.find((o) => o.primary))?.name}
@@ -1766,9 +1765,9 @@ export const App: React.FC = () => {
                   onOpenCloud={userProfile?.local_mode && !userProfile.cloud ? () => openSettings('account') : undefined}
                   onNavigateTab={handleTabChange}
                 />
-              </div>
-            </div>
-          </>
+              </>
+            }
+          />
         )}
 
         {/* Full-Width Tab Views (col-span-9 on desktop alongside sidebar) */}

@@ -489,7 +489,11 @@ const words: Dictionary = {
   "What would be better? (optional)": "O que seria melhor? (opcional)",
   "Send feedback": "Enviar feedback",
   "Recording… click to stop and transcribe": "Gravando… clique para parar e transcrever",
-  "Stop and send": "Parar e enviar"
+  "Stop and send": "Parar e enviar",
+  "Drag onto the other panel, or click, to swap places": "Arraste sobre o outro painel, ou clique, para trocar de lugar",
+  "Hide {name}": "Ocultar {name}",
+  "Show {name}": "Mostrar {name}",
+  "Swap the chat and the apps": "Trocar o chat e os apps"
 };
 
 export default words;
