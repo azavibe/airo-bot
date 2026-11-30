@@ -301,6 +301,10 @@ pub fn app(state: AppState) -> Router {
         )
         .route("/notes/{id}/delete", post(handlers::threads::delete_note))
         .route(
+            "/notes/{id}/feedback",
+            post(handlers::threads::note_feedback),
+        )
+        .route(
             "/threads/{id}/archive",
             post(handlers::threads::archive_thread),
         )

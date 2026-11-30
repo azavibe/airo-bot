@@ -525,6 +525,111 @@ pub async fn delete_note(
     Ok(Json(json!({ "status": "deleted", "id": note_id, "thread_id": thread.id })).into_response())
 }
 
+// ---------- POST /notes/:id/feedback ----------
+
+#[derive(Debug, Deserialize)]
+pub struct NoteFeedbackRequest {
+    /// `wrong`, `off_topic`, `too_long`, `tone` or `other`.
+    pub kind: String,
+    /// What would have been better, in the person's words.
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub idempotency_key: Option<String>,
+}
+
+/// What each kind of feedback tells the bots.
+fn feedback_rule(kind: &str) -> Option<&'static str> {
+    Some(match kind {
+        "wrong" => "was wrong or inaccurate",
+        "off_topic" => "didn't answer what was asked",
+        "too_long" => "was too long; keep replies shorter",
+        "tone" => "had the wrong tone",
+        "other" => "needed changes",
+        _ => return None,
+    })
+}
+
+/// A person's feedback on one reply becomes a lesson the office's bots read
+/// (the same place an approval's rejection reason goes), so replies improve
+/// without a thumbs up or down. Only the room's owner can give it, and the
+/// same kind on the same reply is kept once, with the newest words.
+pub async fn note_feedback(
+    State(state): State<AppState>,
+    caller: Caller,
+    headers: HeaderMap,
+    Path(note_id): Path<Uuid>,
+    Json(body): Json<NoteFeedbackRequest>,
+) -> Result<Response, AppError> {
+    crate::idempotency::key(&headers, body.idempotency_key.as_deref())?;
+    let said = feedback_rule(&body.kind)
+        .ok_or_else(|| AppError::BadRequest("choose what was wrong with the reply".into()))?;
+    let text = body.text.as_deref().unwrap_or("").trim();
+    if text.chars().count() > 500 {
+        return Err(AppError::BadRequest(
+            "keep your feedback under 500 characters".into(),
+        ));
+    }
+    let row: Option<(Uuid, String, Option<String>)> = sqlx::query_as(
+        "SELECT n.thread_id, n.body, a.name
+         FROM notes n LEFT JOIN agents a ON a.id = n.author_agent_id
+         WHERE n.id = $1 AND n.deleted_at IS NULL",
+    )
+    .bind(note_id)
+    .fetch_optional(&state.pool)
+    .await?;
+    let (thread_id, reply, bot) = row.ok_or(AppError::NotFound)?;
+    let thread = find_thread(&state.pool, thread_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if !is_owning_human(&caller, &thread) {
+        // Someone else's room: as if the message did not exist.
+        return Err(AppError::NotFound);
+    }
+    let Some(workspace) = thread.workspace_id else {
+        return Err(AppError::BadRequest(
+            "feedback is for replies in an office".into(),
+        ));
+    };
+    let bot = bot.unwrap_or_else(|| "A bot".to_string());
+    let shown: String = reply.chars().take(120).collect();
+    let mut rule = format!(
+        "{bot}'s reply \"{shown}{}\" {said}.",
+        if reply.chars().count() > 120 {
+            "…"
+        } else {
+            ""
+        }
+    );
+    if !text.is_empty() {
+        rule.push_str(&format!(" The owner said: {text}"));
+    }
+    let context = json!({ "note_id": note_id, "kind": body.kind });
+    let updated = sqlx::query(
+        "UPDATE workspace_lessons SET rule = $3, updated_at = now()
+         WHERE workspace_id = $1 AND source = 'user_correction' AND deleted_at IS NULL
+           AND context->>'note_id' = $2 AND context->>'kind' = $4",
+    )
+    .bind(workspace)
+    .bind(note_id.to_string())
+    .bind(&rule)
+    .bind(&body.kind)
+    .execute(&state.pool)
+    .await?;
+    if updated.rows_affected() == 0 {
+        sqlx::query(
+            "INSERT INTO workspace_lessons (workspace_id, rule, source, context)
+             VALUES ($1, $2, 'user_correction', $3)",
+        )
+        .bind(workspace)
+        .bind(&rule)
+        .bind(&context)
+        .execute(&state.pool)
+        .await?;
+    }
+    Ok(Json(json!({ "status": "noted", "note_id": note_id })).into_response())
+}
+
 // ---------- GET /threads/:id ----------
 
 #[derive(sqlx::FromRow)]

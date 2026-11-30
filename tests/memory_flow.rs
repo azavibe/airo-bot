@@ -281,6 +281,87 @@ async fn lessons_show_in_memory_and_can_be_dropped(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn feedback_on_a_reply_becomes_a_lesson_for_the_bots(pool: PgPool) {
+    let cookie = sign_in(&pool, "feedback@example.com", "critic").await;
+    let office = new_office(&pool, &cookie, "Bakery").await;
+    // A reply from a bot in the office's own room.
+    let (room, bot): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT t.id, a.id FROM threads t, agents a
+         WHERE t.workspace_id = $1::uuid AND t.kind = 'office'
+           AND a.user_id = t.user_id AND a.deleted_at IS NULL
+         ORDER BY a.created_at LIMIT 1",
+    )
+    .bind(&office)
+    .fetch_one(&pool)
+    .await
+    .expect("room and bot");
+    let note: Uuid = sqlx::query_scalar(
+        "INSERT INTO notes (thread_id, author_agent_id, body, kind)
+         VALUES ($1, $2, 'Our cakes start at $500 and we never bake on Sundays.', 'status')
+         RETURNING id",
+    )
+    .bind(room)
+    .bind(bot)
+    .fetch_one(&pool)
+    .await
+    .expect("note");
+    let uri = format!("/notes/{note}/feedback");
+
+    // An unknown kind, someone else's room, and a missing reply are refused.
+    let (status, _) = call(&pool, "POST", &uri, json!({ "kind": "meh" }), &cookie).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let other = sign_in(&pool, "stranger@example.com", "stranger").await;
+    let (status, _) = call(&pool, "POST", &uri, json!({ "kind": "wrong" }), &other).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(
+        &pool,
+        "POST",
+        &format!("/notes/{}/feedback", Uuid::new_v4()),
+        json!({ "kind": "wrong" }),
+        &cookie,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // The owner's feedback shows in the office's memory as a lesson.
+    let (status, _) = call(
+        &pool,
+        "POST",
+        &uri,
+        json!({ "kind": "wrong", "text": "Cakes start at $35." }),
+        &cookie,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let memory = format!("/api/offices/{office}/memory");
+    let (_, list) = call(&pool, "GET", &memory, json!({}), &cookie).await;
+    let rule = list["lessons"][0]["rule"].as_str().unwrap_or("");
+    assert!(rule.contains("Our cakes start at $500"), "{rule}");
+    assert!(rule.contains("was wrong or inaccurate"), "{rule}");
+    assert!(rule.contains("Cakes start at $35."), "{rule}");
+    assert_eq!(list["lessons"][0]["source"], "user_correction");
+
+    // The same kind again replaces it; another kind adds one.
+    call(
+        &pool,
+        "POST",
+        &uri,
+        json!({ "kind": "wrong", "text": "It's $40." }),
+        &cookie,
+    )
+    .await;
+    call(&pool, "POST", &uri, json!({ "kind": "too_long" }), &cookie).await;
+    let (_, list) = call(&pool, "GET", &memory, json!({}), &cookie).await;
+    let rules: Vec<&str> = list["lessons"]
+        .as_array()
+        .map(|l| l.iter().filter_map(|l| l["rule"].as_str()).collect())
+        .unwrap_or_default();
+    assert_eq!(rules.len(), 2, "{rules:?}");
+    assert!(rules.iter().any(|r| r.contains("It's $40.")));
+    assert!(!rules.iter().any(|r| r.contains("$35")));
+}
+
+#[sqlx::test]
 async fn a_bot_is_told_the_goal_memory_lessons_and_other_rooms(pool: PgPool) {
     let cookie = sign_in(&pool, "told@example.com", "teller").await;
     let office = new_office(&pool, &cookie, "Bakery").await;

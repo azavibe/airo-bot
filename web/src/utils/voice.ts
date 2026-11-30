@@ -89,12 +89,12 @@ export const KOKORO_VOICES = [
 ];
 
 export const KEEP_ALIVE_OPTIONS = [
-  { sec: 0, label: 'Unload right after use' },
-  { sec: 120, label: '2 minutes' },
-  { sec: 300, label: '5 minutes' },
-  { sec: 900, label: '15 minutes' },
-  { sec: 3600, label: '1 hour' },
-  { sec: -1, label: 'Keep loaded' },
+  { sec: 0, label: 'Immediately' },
+  { sec: 120, label: 'After 2 minutes' },
+  { sec: 300, label: 'After 5 minutes' },
+  { sec: 900, label: 'After 15 minutes' },
+  { sec: 3600, label: 'After 1 hour' },
+  { sec: -1, label: 'Never' },
 ];
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
@@ -380,6 +380,9 @@ class VoiceEngine {
       // In a worker, so loading and running a model never freeze the app.
       const instance = new VoiceWorkerClient(kind, modelId, onProgress);
       await instance.load();
+      // Ask the browser not to clear what was just downloaded when it's
+      // short of space, so a model is downloaded once, not again later.
+      void navigator.storage?.persist?.().catch(() => undefined);
       const entry: Loaded = { modelId, kind, instance, unloadAt: null, timer: null };
       this.loaded.set(modelId, entry);
       return instance;

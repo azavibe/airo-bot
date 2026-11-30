@@ -1932,11 +1932,18 @@ pub async fn agents(
 
 #[derive(Deserialize)]
 pub struct ConnectOpenRouterRequest {
-    pub name: String,
+    /// The bot's name. Absent (Settings → Account's "AI model" form): the
+    /// person's own OpenRouter key for all their bots, kept on one record
+    /// that saving again updates.
+    #[serde(default)]
+    pub name: Option<String>,
     pub api_key: String,
     pub model: Option<String>,
     pub idempotency_key: Option<String>,
 }
+
+/// The record that holds a person's own OpenRouter key (see above).
+const ACCOUNT_KEY_NAME: &str = "My OpenRouter key";
 
 pub async fn connect_openrouter_agent(
     State(state): State<AppState>,
@@ -1950,7 +1957,8 @@ pub async fn connect_openrouter_agent(
 
     crate::idempotency::key(&headers, body.idempotency_key.as_deref())?;
 
-    let name = body.name.trim();
+    let account_key = body.name.is_none();
+    let name = body.name.as_deref().unwrap_or(ACCOUNT_KEY_NAME).trim();
     if name.is_empty() || name.chars().count() > 64 {
         return Err(AppError::BadRequest(
             "agent name must be 1-64 characters".to_string(),
@@ -1968,6 +1976,31 @@ pub async fn connect_openrouter_agent(
     } else {
         model.to_string()
     };
+
+    // The account's key: saving again replaces it, rather than adding a
+    // second record. Bots use it unless they have a key of their own
+    // (`resolve_voice` takes the oldest one).
+    // TODO(air): this is a record in `agents`, so it counts among the
+    // person's bots; a column on users would keep it out of the list.
+    if account_key {
+        let updated = sqlx::query(
+            "UPDATE agents SET provider_model = $3, provider_api_key = $4, updated_at = now()
+             WHERE user_id = $1 AND name = $2 AND provider_type = 'openrouter'
+               AND deleted_at IS NULL AND revoked_at IS NULL",
+        )
+        .bind(user.id)
+        .bind(name)
+        .bind(&chosen_model)
+        .bind(crate::crypto::encrypt(api_key).ok_or(AppError::Internal)?)
+        .execute(&state.pool)
+        .await?;
+        if updated.rows_affected() > 0 {
+            return Ok(Json(
+                json!({ "status": "ok", "name": name, "provider_type": "openrouter" }),
+            )
+            .into_response());
+        }
+    }
 
     let agent_id = Uuid::new_v4();
     let (_raw_key, raw_secret, key_prefix) = crate::auth::generate_agent_key(agent_id);

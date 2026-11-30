@@ -475,7 +475,20 @@ const words: Dictionary = {
   "Use your offices from your phone and any browser": "Nutze deine Büros vom Handy und in jedem Browser",
   "Your office, everywhere you are": "Dein Büro, überall wo du bist",
   "Your offices run privately on this computer, with the AI tools you already have.": "Deine Büros laufen privat auf diesem Computer, mit den KI-Tools, die du schon hast.",
-  "{used} used today": "{used} heute verbraucht"
+  "{used} used today": "{used} heute verbraucht",
+  "Wrong or inaccurate": "Falsch oder ungenau",
+  "Not what I asked": "Nicht, was ich gefragt habe",
+  "Too long": "Zu lang",
+  "Wrong tone": "Falscher Ton",
+  "Give feedback…": "Feedback geben…",
+  "Stop reading": "Vorlesen stoppen",
+  "Read aloud": "Vorlesen",
+  "More": "Mehr",
+  "Thanks. Your team will remember this.": "Danke. Dein Team merkt sich das.",
+  "Feedback": "Feedback",
+  "What was wrong with this reply?": "Was war an dieser Antwort falsch?",
+  "What would be better? (optional)": "Was wäre besser? (optional)",
+  "Send feedback": "Feedback senden"
 };
 
 export default words;

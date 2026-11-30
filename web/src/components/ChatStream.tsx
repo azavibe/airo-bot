@@ -8,6 +8,7 @@ import { AppRecordCard } from './AppRecordCard';
 import { formatCredits, roomName } from '../utils/format';
 import { Markdown, questionsIn } from '../utils/markdown';
 import { BotAvatar } from './BotAvatar';
+import { ReplyActions } from './ReplyActions';
 import { RowMenu, RowMenuItem, useContextMenu } from './RowMenu';
 import { useT } from '../i18n';
 
@@ -263,22 +264,29 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
               ))}
             </span>
           )}
-          <h2 className="text-[15px] font-semibold text-white tracking-tight truncate">{channelTitle}</h2>
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-semibold text-white tracking-tight truncate leading-tight">{channelTitle}</h2>
+            {/* A bot's room: which AI it answers with, small, under its name.
+                (An office's room has several bots; its title stands alone.) */}
+            {thread && !isGroup && roomBots.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onOpenBot?.(roomBots[0].agent)}
+                title={t('{bot} answers with {model}. Change it in its settings.', {
+                  bot: roomBots[0].agent.name,
+                  model: roomBots[0].model,
+                })}
+                className="block max-w-full truncate text-left text-[10.5px] leading-tight text-neutral-400 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded"
+              >
+                {roomBots[0].model}
+                {roomBots.length > 1 ? ` · +${roomBots.length - 1}` : ''}
+              </button>
+            )}
+          </div>
         </div>
 
         {thread && (
           <div className="flex items-center gap-1.5 min-w-0">
-            {(isGroup ? roomBots.slice(0, 1) : roomBots.slice(0, 2)).map(({ agent, model }) => (
-              <button
-                key={agent.id}
-                onClick={() => onOpenBot?.(agent)}
-                title={t('{bot} answers with {model}. Change it in its settings.', { bot: agent.name, model })}
-                className="hidden sm:flex min-w-0 max-w-[240px] items-center gap-1.5 h-7 px-2.5 rounded-full border border-white/10 text-[11.5px] text-neutral-300 hover:text-white hover:border-white/20 transition-colors"
-              >
-                <span className="font-medium truncate">{agent.name}</span>
-                <span className="text-neutral-500 truncate">{model}</span>
-              </button>
-            ))}
             {isGroup && roomBots.length > 0 && (
               <button
                 onClick={onOpenTeam}
@@ -287,9 +295,6 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
               >
                 {roomBots.length === 1 ? t('1 bot') : t('{n} bots', { n: roomBots.length })}
               </button>
-            )}
-            {!isGroup && roomBots.length > 2 && (
-              <span className="text-[11px] text-neutral-500">+{roomBots.length - 2}</span>
             )}
             {spend && (
               <button
@@ -393,7 +398,6 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
 
               return (
                 <div key={note.id} className={`group relative ${gap}`} onContextMenu={(e) => onNoteContext(e, note)}>
-                  {noteMenu(note, 'left')}
                   {!sameSpeaker && (
                     <div className="flex items-center gap-2 text-[12px] mb-1">
                       <span className="font-semibold text-neutral-100">{name}</span>
@@ -463,6 +467,27 @@ ${a}`)
                       })}
                     </div>
                   )}
+                  {/* Under the end of a reply (a bot's run of messages is one
+                      reply): copy, read aloud, and a menu with feedback. */}
+                  {(() => {
+                    const next = notes[i + 1];
+                    const runContinues =
+                      !!next && (next.author_kind === 'agent' || !next.author_user_id) && next.author_name === note.author_name;
+                    return runContinues ? null : (
+                      <ReplyActions
+                        noteId={note.id}
+                        text={note.body}
+                        botName={name}
+                        onDelete={onDeleteNote ? () => onDeleteNote(note) : undefined}
+                        // The newest reply always shows them; older ones on hover.
+                        className={
+                          i === notes.length - 1
+                            ? ''
+                            : '[@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity'
+                        }
+                      />
+                    );
+                  })()}
                 </div>
               );
             })

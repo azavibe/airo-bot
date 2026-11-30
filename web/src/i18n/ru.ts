@@ -475,7 +475,20 @@ const words: Dictionary = {
   "Use your offices from your phone and any browser": "Пользуйтесь офисами с телефона и в любом браузере",
   "Your office, everywhere you are": "Ваш офис везде, где вы",
   "Your offices run privately on this computer, with the AI tools you already have.": "Ваши офисы работают приватно на этом компьютере, с ИИ-инструментами, которые у вас уже есть.",
-  "{used} used today": "Сегодня использовано {used}"
+  "{used} used today": "Сегодня использовано {used}",
+  "Wrong or inaccurate": "Неверно или неточно",
+  "Not what I asked": "Не то, о чём я просил",
+  "Too long": "Слишком длинно",
+  "Wrong tone": "Не тот тон",
+  "Give feedback…": "Оставить отзыв…",
+  "Stop reading": "Остановить чтение",
+  "Read aloud": "Прочитать вслух",
+  "More": "Ещё",
+  "Thanks. Your team will remember this.": "Спасибо. Ваша команда это запомнит.",
+  "Feedback": "Отзыв",
+  "What was wrong with this reply?": "Что было не так в этом ответе?",
+  "What would be better? (optional)": "Как было бы лучше? (необязательно)",
+  "Send feedback": "Отправить отзыв"
 };
 
 export default words;
