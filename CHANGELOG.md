@@ -44,7 +44,14 @@ app and the desktop app share one version number. A release is tagged
   "Use this playbook" copies one into your playbooks to change as you like,
   with no email needed; running it needs your account.
 
+### Fixed
+- Saving your OpenRouter key in Settings → Account said "invalid form body"
+  and saved nothing. It now saves (encrypted), is used by all your bots,
+  and saving again replaces it.
+
 ### Changed
+- In a bot's room, the AI it answers with shows in small type under the
+  room's name (an office's room shows no model).
 - The server updates itself: `deploy/update.sh --nightly` (turned on by
   install.sh) checks every night, and only when there's a new release backs
   up the database and restarts on it. `AIROBOT_VERSION=latest` stays as it

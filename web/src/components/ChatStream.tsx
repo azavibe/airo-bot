@@ -263,22 +263,29 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
               ))}
             </span>
           )}
-          <h2 className="text-[15px] font-semibold text-white tracking-tight truncate">{channelTitle}</h2>
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-semibold text-white tracking-tight truncate leading-tight">{channelTitle}</h2>
+            {/* A bot's room: which AI it answers with, small, under its name.
+                (An office's room has several bots; its title stands alone.) */}
+            {thread && !isGroup && roomBots.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onOpenBot?.(roomBots[0].agent)}
+                title={t('{bot} answers with {model}. Change it in its settings.', {
+                  bot: roomBots[0].agent.name,
+                  model: roomBots[0].model,
+                })}
+                className="block max-w-full truncate text-left text-[10.5px] leading-tight text-neutral-400 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded"
+              >
+                {roomBots[0].model}
+                {roomBots.length > 1 ? ` · +${roomBots.length - 1}` : ''}
+              </button>
+            )}
+          </div>
         </div>
 
         {thread && (
           <div className="flex items-center gap-1.5 min-w-0">
-            {(isGroup ? roomBots.slice(0, 1) : roomBots.slice(0, 2)).map(({ agent, model }) => (
-              <button
-                key={agent.id}
-                onClick={() => onOpenBot?.(agent)}
-                title={t('{bot} answers with {model}. Change it in its settings.', { bot: agent.name, model })}
-                className="hidden sm:flex min-w-0 max-w-[240px] items-center gap-1.5 h-7 px-2.5 rounded-full border border-white/10 text-[11.5px] text-neutral-300 hover:text-white hover:border-white/20 transition-colors"
-              >
-                <span className="font-medium truncate">{agent.name}</span>
-                <span className="text-neutral-500 truncate">{model}</span>
-              </button>
-            ))}
             {isGroup && roomBots.length > 0 && (
               <button
                 onClick={onOpenTeam}
@@ -287,9 +294,6 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
               >
                 {roomBots.length === 1 ? t('1 bot') : t('{n} bots', { n: roomBots.length })}
               </button>
-            )}
-            {!isGroup && roomBots.length > 2 && (
-              <span className="text-[11px] text-neutral-500">+{roomBots.length - 2}</span>
             )}
             {spend && (
               <button
