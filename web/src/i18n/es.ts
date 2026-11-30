@@ -102,7 +102,6 @@ const words: Dictionary = {
   "Menu": "Menú",
   "Menu, {n} approvals waiting": "Menú, {n} aprobaciones en espera",
   "Current agent task": "Tarea actual del agente",
-  "Recording… click to transcribe": "Grabando… haz clic para transcribir",
   "Transcribing…": "Transcribiendo…",
   "Listening… click to stop": "Escuchando… haz clic para detener",
   "Dictate (on this device)": "Dictar (en este dispositivo)",
@@ -488,7 +487,9 @@ const words: Dictionary = {
   "Feedback": "Opinión",
   "What was wrong with this reply?": "¿Qué estuvo mal en esta respuesta?",
   "What would be better? (optional)": "¿Qué sería mejor? (opcional)",
-  "Send feedback": "Enviar opinión"
+  "Send feedback": "Enviar opinión",
+  "Recording… click to stop and transcribe": "Grabando… pulsa para parar y transcribir",
+  "Stop and send": "Parar y enviar"
 };
 
 export default words;

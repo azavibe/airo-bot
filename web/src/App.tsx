@@ -26,7 +26,7 @@ import { FrontDeskChat } from './components/FrontDeskChat';
 import { SignupQuestion, signupQuestionAsked } from './components/SignupQuestion';
 import { GuestBanner } from './components/GuestWelcome';
 import { Theme, applyTheme, cacheTheme, loadCachedTheme, normalizeTheme, reapplyTheme, watchSystemMode } from './utils/theme';
-import { VoiceSettings, loadVoiceSettings, speak } from './utils/voice';
+import { VoiceSettings, loadVoiceSettings, speak, warmUpVoice } from './utils/voice';
 import {
   Thread,
   Note,
@@ -227,6 +227,12 @@ export const App: React.FC = () => {
   // The note stream outlives renders; read the latest voice settings from a ref.
   const voiceRef = React.useRef(voiceSettings);
   voiceRef.current = voiceSettings;
+  // The AI voice is loaded a few seconds after start (and when it changes),
+  // out of the way of the app's own start.
+  useEffect(() => {
+    const timer = window.setTimeout(() => void warmUpVoice(voiceSettings).catch(() => undefined), 4000);
+    return () => window.clearTimeout(timer);
+  }, [voiceSettings.tts, voiceSettings.speakReplies, voiceSettings.keepAliveSec]);
   const speakWhereRef = React.useRef('');
 
   // Data State

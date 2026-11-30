@@ -800,6 +800,17 @@ export function speak(raw: string, settings: VoiceSettings, meta?: SpeakMeta, in
   return speaker.say(raw, settings, meta, interrupt);
 }
 
+/** Loads the chosen AI voice in the background, so the first reply read
+ *  aloud doesn't wait for the model ("getting the voice ready"). Only when
+ *  the voice is a model already on this device, replies are read aloud, and
+ *  the model would stay loaded (not "Immediately"). */
+export async function warmUpVoice(settings: VoiceSettings): Promise<void> {
+  const id = settings.tts === 'kokoro' ? KOKORO_MODEL.id : settings.tts === 'voca' ? VOCA_MODEL.id : null;
+  if (!id || !settings.speakReplies || settings.keepAliveSec === 0) return;
+  if (!(await isModelDownloaded(id)) || voice.isLoading(id)) return;
+  await voice.preload(id, 'tts');
+}
+
 export function stopSpeaking() {
   speaker.stop();
 }
