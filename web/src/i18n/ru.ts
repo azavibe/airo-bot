@@ -499,7 +499,25 @@ const words: Dictionary = {
   "Up to {n} files go with one message.": "К одному сообщению — до {n} файлов.",
   "Search rooms, bots and apps": "Поиск комнат, ботов и приложений",
   "{spent}/{cap} cr/mo": "{spent}/{cap} кр/мес",
-  "{spent} cr/mo": "{spent} кр/мес"
+  "{spent} cr/mo": "{spent} кр/мес",
+  "1 record": "1 запись",
+  "{n} records": "Записей: {n}",
+  "All apps": "Все приложения",
+  "Archive app": "Архивировать приложение",
+  "Delete app": "Удалить приложение",
+  "Change icon…": "Сменить значок…",
+  "Colour": "Цвет",
+  "Icon": "Значок",
+  "Icon for {app}": "Значок для «{app}»",
+  "Or an emoji": "Или эмодзи",
+  "Export CSV": "Экспорт в CSV",
+  "Import CSV…": "Импорт из CSV…",
+  "Open": "Открыть",
+  "That file is too big. Split it into files under 900 KB.": "Файл слишком большой. Разделите его на файлы меньше 900 КБ.",
+  "{added} added to {app}.": "Добавлено в «{app}»: {added}.",
+  "{added} added to {app}; {already} were already there.": "Добавлено в «{app}»: {added}; уже были: {already}.",
+  "{app} options": "Действия с «{app}»",
+  "{n} contacts added from {file}.": "Добавлено контактов из {file}: {n}."
 };
 
 export default words;

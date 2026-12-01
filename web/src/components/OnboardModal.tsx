@@ -16,6 +16,8 @@ export interface OfficeSetup {
   website: string;
   /** What matters most this month. */
   focus: string;
+  /** Customers from another CRM or a spreadsheet, added as contacts. */
+  contactsFile?: File | null;
 }
 
 interface OnboardModalProps {
@@ -123,6 +125,7 @@ export const OnboardModal: React.FC<OnboardModalProps> = ({
   const [goals, setGoals] = useState('');
   const [website, setWebsite] = useState('');
   const [focus, setFocus] = useState('');
+  const [contactsFile, setContactsFile] = useState<File | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -194,6 +197,7 @@ export const OnboardModal: React.FC<OnboardModalProps> = ({
         goals: (over.goals ?? goals).trim(),
         website: website.trim(),
         focus,
+        contactsFile,
       });
       onClose();
     } catch (err) {
@@ -453,6 +457,28 @@ export const OnboardModal: React.FC<OnboardModalProps> = ({
               </p>
             </div>
           )}
+
+          <label className="block space-y-1.5">
+            <span className="text-[11px] text-neutral-400">Bring your customers (optional)</span>
+            <span className="flex items-center gap-2 flex-wrap">
+              <span className="px-3 py-1.5 rounded-full border border-white/10 text-xs text-neutral-300 hover:border-white/20 hover:text-white cursor-pointer transition-colors">
+                {contactsFile ? 'Choose another file' : 'Choose a CSV file'}
+              </span>
+              {contactsFile && (
+                <span className="text-[11.5px] text-neutral-300 truncate max-w-[220px]">{contactsFile.name}</span>
+              )}
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                className="sr-only"
+                onChange={(e) => setContactsFile(e.target.files?.[0] ?? null)}
+              />
+            </span>
+            <span className="block text-[10.5px] text-neutral-500">
+              Exported from your old CRM (HubSpot, Pipedrive, Zoho…) or a spreadsheet: names, emails and phones become this
+              office's contacts. You can import more any time from Apps.
+            </span>
+          </label>
 
           {teams.length > 0 && (
             <label className="block space-y-1.5">

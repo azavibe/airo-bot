@@ -9,6 +9,19 @@ app and the desktop app share one version number. A release is tagged
 
 
 ### Added
+- Apps are cards. The Apps page and the Apps tab beside the chat show each
+  app as a card with its own coloured icon and how many records it holds;
+  a card opens the app, and the arrow goes back to all apps. Right-click a
+  card (or its "⋯") to change its icon (40 icons, or any emoji) and colour,
+  to export its records as a CSV file, or to import a CSV file.
+- Contacts is one of the apps: its card opens the office's contacts, and
+  it left the sidebar.
+- Import from another CRM: a CSV file exported from HubSpot, Pipedrive,
+  Zoho or a spreadsheet goes into any app or into Contacts. Columns are
+  matched by name ("First name" and "Last name", "E-mail", "Deal amount",
+  "Lead status"…) and others are kept under their own names; rows already
+  there are skipped, so importing twice adds nothing. Setting up a new
+  office can bring your customers from a CSV file too.
 - The desktop app updates itself. When a new version is out, the title bar
   says **Updates available**; one click downloads it inside the app with a
   progress bar, installs it without questions and restarts Airobot. (Needs

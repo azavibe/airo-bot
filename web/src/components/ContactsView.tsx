@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Search, Plus, Trash2, Download, Loader2 } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Search, Plus, Trash2, Download, Loader2, ArrowLeft, Upload, FileDown } from 'lucide-react';
 import { Office } from '../types';
 import { recordTitle } from '../utils/format';
 import { HeaderButton, PageHeader } from './PageHeader';
@@ -304,11 +304,15 @@ export const ContactsView: React.FC<{
   bottomDock?: React.ReactNode;
   /** Opens with the new contact form (someone who just started a guest office to add one). */
   startAdding?: boolean;
+  /** Back to the office's apps (Contacts is one of them). */
+  onBack?: () => void;
 }> = ({
   office,
   bottomDock,
   startAdding,
+  onBack,
 }) => {
+  const csvInput = useRef<HTMLInputElement>(null);
   const [contacts, setContacts] = useState<Contact[] | null>(null);
   const [total, setTotal] = useState(0);
   const [q, setQ] = useState('');
@@ -370,10 +374,61 @@ export const ContactsView: React.FC<{
     }
   };
 
+  // A CSV file from another CRM or a spreadsheet: its people become
+  // contacts; ones with an email already here are matched, not added.
+  const importCsv = async (file: File | undefined) => {
+    if (csvInput.current) csvInput.current.value = '';
+    if (!office || !file) return;
+    if (file.size > 900_000) {
+      setNotice('That file is too big. Split it into files under 900 KB.');
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      const r = await call(`/api/offices/${office.id}/contacts/import-csv`, 'POST', {
+        csv: await file.text(),
+        idempotency_key: `csv-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      });
+      setNotice(`${file.name}: ${r.added} new, ${r.matched} already here${r.skipped ? `, ${r.skipped} without a name or email` : ''}.`);
+      await load();
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'Import failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="w-full h-full flex flex-col overflow-hidden">
+      <input
+        ref={csvInput}
+        type="file"
+        accept=".csv,text/csv"
+        className="hidden"
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(e) => void importCsv(e.target.files?.[0])}
+      />
       <PageHeader
-        title="Contacts"
+        title={
+          onBack ? (
+            <span className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onBack}
+                title="All apps"
+                aria-label="All apps"
+                className="w-8 h-8 -ml-1 rounded-lg flex items-center justify-center text-neutral-400 hover:text-white hover:bg-white/10 transition-colors"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+              Contacts
+            </span>
+          ) : (
+            'Contacts'
+          )
+        }
         meta={
           <>
             {office?.name}
@@ -382,6 +437,28 @@ export const ContactsView: React.FC<{
         }
         actions={
           <>
+            <HeaderButton
+              compact
+              icon={<Upload className="w-3.5 h-3.5" />}
+              label="Import CSV"
+              title="Add people from a CSV file (from another CRM or a spreadsheet)"
+              onClick={() => csvInput.current?.click()}
+              disabled={busy || !office}
+            />
+            <HeaderButton
+              compact
+              icon={<FileDown className="w-3.5 h-3.5" />}
+              label="Export CSV"
+              title="Download every contact as a CSV file"
+              onClick={() => {
+                if (!office) return;
+                const a = document.createElement('a');
+                a.href = `/api/offices/${office.id}/contacts/export`;
+                a.download = 'contacts.csv';
+                a.click();
+              }}
+              disabled={!office}
+            />
             <HeaderButton
               compact
               icon={<Download className="w-3.5 h-3.5" />}

@@ -1,10 +1,12 @@
 import { recordTitle } from '../utils/format';
 import React, { useState } from 'react';
-import { ChevronDown, ChevronRight, CheckCircle2, Zap, Maximize2, Plus, Cloud } from 'lucide-react';
+import { ArrowLeft, ChevronRight, CheckCircle2, Zap, Maximize2, Plus, Cloud } from 'lucide-react';
 import { OfficeApp, OfficeRecord, Approval, WorkspaceWallet } from '../types';
 import type { Tab } from '../App';
 import { formatCredits } from '../utils/format';
 import { KanbanBoard } from './KanbanBoard';
+import { AppCards, AppTarget } from './AppCards';
+import { AppIcon, AppLook, lookOf } from '../utils/appLook';
 import { msg, useT } from '../i18n';
 
 interface AppsPanelProps {
@@ -32,6 +34,16 @@ interface AppsPanelProps {
   onAddApp: () => void;
   wallet?: WorkspaceWallet | null;
   onNavigateTab: (tab: Tab) => void;
+  /** The office the apps belong to, its app looks, and what the person may do. */
+  officeId?: string | null;
+  looks?: Record<string, AppLook> | null;
+  canEdit?: boolean;
+  canImport?: boolean;
+  onLooksChanged?: (looks: Record<string, AppLook>) => void;
+  onImported?: (target: AppTarget) => void;
+  onNotice?: (kind: 'ok' | 'error', text: string) => void;
+  onArchiveApp?: (app: OfficeApp) => void;
+  onDeleteApp?: (app: OfficeApp) => void;
 }
 
 const ApprovalCard: React.FC<{
@@ -110,13 +122,23 @@ export const AppsPanel: React.FC<AppsPanelProps> = ({
   onCreateAccount,
   onOpenCloud,
   onNavigateTab,
+  officeId,
+  looks,
+  canEdit = false,
+  canImport = false,
+  onLooksChanged,
+  onImported,
+  onNotice,
+  onArchiveApp,
+  onDeleteApp,
 }) => {
   const [subTab, setSubTab] = useState<'Apps' | 'Approvals'>('Apps');
   const t = useT();
-  // The app open here; tapping its header again folds it.
-  const [folded, setFolded] = useState(false);
+  // The app open here; none shows all the apps as cards.
+  const [openSlug, setOpenSlug] = useState<string | null>(null);
   const pendingApprovals = approvals.filter((a) => a.status === 'pending');
-  const openSlug = folded ? null : activeAppSlug ?? apps[0]?.slug ?? null;
+  const shown = apps.filter((a) => !a.archived_at);
+  const openApp = shown.find((a) => a.slug === openSlug && a.slug === activeAppSlug) ?? null;
 
   const preview = (app: OfficeApp) => {
     const view = app.ui_schema?.views?.[0];
@@ -208,7 +230,32 @@ export const AppsPanel: React.FC<AppsPanelProps> = ({
               </button>
             )}
 
-            {apps.length === 0 ? (
+            {openApp ? (
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setOpenSlug(null)}
+                    title={t('All apps')}
+                    aria-label={t('All apps')}
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-neutral-400 hover:text-white hover:bg-white/10 transition-colors"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <AppIcon look={lookOf(openApp, looks)} size={26} />
+                  <span className="flex-1 min-w-0 text-[14px] font-semibold text-white truncate">{openApp.title}</span>
+                  <button
+                    onClick={() => onOpenApp(openApp.slug)}
+                    title={t('Open full size')}
+                    aria-label={t('Open {app} full size', { app: openApp.title })}
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-neutral-500 hover:text-white hover:bg-white/10 transition-colors"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {preview(openApp)}
+              </div>
+            ) : shown.length === 0 ? (
               <div className="glass-card p-5 text-center space-y-3">
                 <p className="text-[12.5px] text-neutral-400">
                   {officeName ? t('{office} has no apps yet.', { office: officeName }) : t('No apps yet.')}{' '}
@@ -222,42 +269,31 @@ export const AppsPanel: React.FC<AppsPanelProps> = ({
                 </button>
               </div>
             ) : (
-              apps.map((app) => {
-                const isOpen = openSlug === app.slug;
-                const count = (records[app.slug] || []).length;
-                return (
-                  <div key={app.id} className="glass-card overflow-hidden">
-                    <div className="flex items-center gap-1 pr-2">
-                      <button
-                        onClick={() => {
-                          if (isOpen) setFolded(true);
-                          else {
-                            setFolded(false);
-                            onSelectApp(app.slug);
-                          }
-                        }}
-                        aria-expanded={isOpen}
-                        className="flex-1 min-w-0 flex items-center gap-2 px-4 py-3 text-left"
-                      >
-                        <ChevronDown
-                          className={`w-4 h-4 text-neutral-500 flex-shrink-0 transition-transform ${isOpen ? '' : '-rotate-90'}`}
-                        />
-                        <span className="text-[13.5px] font-medium text-white truncate">{app.title}</span>
-                        {isOpen && count > 0 && <span className="text-[11px] text-neutral-500 flex-shrink-0">{count}</span>}
-                      </button>
-                      <button
-                        onClick={() => onOpenApp(app.slug)}
-                        title={t('Open full size')}
-                        aria-label={t('Open {app} full size', { app: app.title })}
-                        className="w-7 h-7 rounded-lg flex items-center justify-center text-neutral-500 hover:text-white hover:bg-white/10 transition-colors"
-                      >
-                        <Maximize2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    {isOpen && <div className="px-3 pb-3">{preview(app)}</div>}
-                  </div>
-                );
-              })
+              <AppCards
+                compact
+                apps={shown}
+                looks={looks}
+                counts={Object.fromEntries(
+                  shown.map((a) => [a.slug, records[a.slug]?.length ?? a.record_count])
+                )}
+                showContacts={!!officeId && canEdit}
+                officeId={officeId}
+                canEdit={canEdit}
+                canImport={canImport}
+                onLooksChanged={onLooksChanged}
+                onImported={onImported}
+                onNotice={onNotice}
+                onArchive={onArchiveApp}
+                onDelete={onDeleteApp}
+                onOpen={(target) => {
+                  if (target === 'contacts') {
+                    onNavigateTab('contacts');
+                    return;
+                  }
+                  setOpenSlug(target.slug);
+                  onSelectApp(target.slug);
+                }}
+              />
             )}
           </>
         )}

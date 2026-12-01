@@ -90,6 +90,25 @@ body {
     inset 0 1px 0 rgb(var(--c-fg) / 0.09);
 }
 
+.app-tile {
+  background: rgb(var(--c-surface-2));
+  border: 1px solid rgb(var(--c-border) / 0.14);
+  border-radius: 18px;
+  box-shadow: 0 1px 2px rgb(var(--c-shade) / 0.35), 0 8px 18px rgb(var(--c-shade) / 0.2),
+    inset 0 1px 0 rgb(var(--c-fg) / 0.07);
+  transition: border-color 150ms, transform 150ms, box-shadow 150ms;
+}
+.app-tile:hover {
+  border-color: rgb(var(--c-border) / 0.3);
+  transform: translateY(-1px);
+  box-shadow: 0 2px 4px rgb(var(--c-shade) / 0.4), 0 12px 26px rgb(var(--c-shade) / 0.28),
+    inset 0 1px 0 rgb(var(--c-fg) / 0.09);
+}
+.app-tile:focus-visible {
+  outline: 2px solid rgb(var(--c-fg) / 0.4);
+  outline-offset: 2px;
+}
+
 .glass-pill {
   background: rgb(var(--c-fg) / 0.07);
   backdrop-filter: blur(16px);

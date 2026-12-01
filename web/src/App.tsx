@@ -242,6 +242,8 @@ export const App: React.FC = () => {
   const [activeAppSlug, setActiveAppSlug] = useState<string | null>(() =>
     appSlugFromPath(window.location.pathname)
   );
+  // The Apps page starts on the apps as cards; /apps/:slug opens one.
+  const [appsHome, setAppsHome] = useState(() => !appSlugFromPath(window.location.pathname));
   const [records, setRecords] = useState<Record<string, OfficeRecord[]>>({});
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -261,6 +263,7 @@ export const App: React.FC = () => {
       setSettingsSection(settingsSectionFromPath(nextPath));
       const slug = appSlugFromPath(nextPath);
       if (slug) setActiveAppSlug(slug);
+      setAppsHome(!slug);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -426,10 +429,9 @@ export const App: React.FC = () => {
     setDialog((d) => (d?.kind === 'editOffice' ? null : d));
     setStartForm(null);
     setActiveTab(tab);
+    if (tab === 'apps') setAppsHome(true);
     const path =
-      tab === 'apps' && activeAppSlug
-        ? `/apps/${encodeURIComponent(activeAppSlug)}`
-        : tab === 'settings'
+      tab === 'settings'
           ? SETTINGS_PATHS[settingsSection]
           : TAB_PATHS[tab];
     if (window.location.pathname !== path) {
@@ -1098,6 +1100,19 @@ export const App: React.FC = () => {
     } else if (office && onboardTarget.mode === 'setup' && data.name !== office.name) {
       await postJson(`/api/offices/${office.id}`, { name: data.name }, 'PATCH');
     }
+    // Customers brought from another CRM become the office's contacts.
+    if (data.contactsFile && office) {
+      try {
+        if (data.contactsFile.size > 900_000) throw new Error('That file is too big. Split it into files under 900 KB.');
+        const r = await postJson(`/api/offices/${office.id}/contacts/import-csv`, {
+          csv: await data.contactsFile.text(),
+          idempotency_key: newKey(),
+        });
+        showOk(tr('{n} contacts added from {file}.', { n: r.added ?? 0, file: data.contactsFile.name }));
+      } catch (err) {
+        showError(err instanceof Error ? err.message : 'Could not import the contacts.');
+      }
+    }
     await fetchInitialData();
     // Open the new office's first room, if it has one.
     if (office) {
@@ -1142,6 +1157,7 @@ export const App: React.FC = () => {
 
   const handleSelectApp = (slug: string, openTab = false) => {
     setActiveAppSlug(slug);
+    setAppsHome(false);
     fetchAppRecords(slug);
     if (openTab) setActiveTab('apps');
     const path = `/apps/${encodeURIComponent(slug)}`;
@@ -1420,7 +1436,26 @@ export const App: React.FC = () => {
   const activeOffice = activeThread ? officeOfThread(activeThread.id) : undefined;
   // Where a reply read aloud comes from, for the "who is speaking" bar.
   speakWhereRef.current = activeOffice?.name ?? '';
-  const appsOfficeId = (activeOffice ?? offices.find((o) => o.primary))?.id ?? null;
+  const appsOffice = activeOffice ?? offices.find((o) => o.primary);
+  const appsOfficeId = appsOffice?.id ?? null;
+  // How its apps look, and what this person may do with them.
+  const appLooks = appsOffice?.app_looks ?? null;
+  const appsRole = appsOffice?.role ?? 'owner';
+  const appCardProps = {
+    officeId: isGuest ? null : appsOfficeId,
+    looks: appLooks,
+    canEdit: !isGuest && appsRole === 'owner',
+    canImport: !isGuest && appsRole !== 'viewer',
+    onLooksChanged: (looks: Record<string, { icon?: string; color?: string }>) =>
+      setOffices((list) => list.map((o) => (o.id === appsOfficeId ? { ...o, app_looks: looks } : o))),
+    onImported: (target: OfficeApp | 'contacts') => {
+      if (target !== 'contacts') {
+        fetchAppRecords(target.slug);
+        void loadApps();
+      }
+    },
+    onNotice: (kind: 'ok' | 'error', text: string) => (kind === 'ok' ? showOk(text) : showError(text)),
+  };
   useEffect(() => {
     if (appsOfficeRef.current === appsOfficeId) return;
     appsOfficeRef.current = appsOfficeId;
@@ -1804,6 +1839,9 @@ export const App: React.FC = () => {
                   onCreateAccount={() => openAuth('start')}
                   onOpenCloud={userProfile?.local_mode && !userProfile.cloud ? () => openSettings('account') : undefined}
                   onNavigateTab={handleTabChange}
+                  {...appCardProps}
+                  onArchiveApp={isGuest ? undefined : (app) => setAppArchived(app, true)}
+                  onDeleteApp={isGuest ? undefined : (app) => setDialog({ kind: 'deleteApp', app })}
                 />
               </>
             }
@@ -1836,6 +1874,13 @@ export const App: React.FC = () => {
                   bottomDock={dockElement}
                   onQuickAction={isGuest ? undefined : askTeam}
                   onConvertRecord={isGuest ? undefined : convertRecord}
+                  showCards={appsHome}
+                  onShowCards={() => {
+                    setAppsHome(true);
+                    if (window.location.pathname !== '/apps') window.history.pushState(null, '', '/apps');
+                  }}
+                  onOpenContacts={isGuest ? undefined : () => handleTabChange('contacts')}
+                  {...appCardProps}
                 />
               </Suspense>
             </div>
@@ -1904,6 +1949,7 @@ export const App: React.FC = () => {
                   <GuestContacts onAuth={openAuth} bottomDock={dockElement} onTry={() => startHere('contact')} />
                 ) : (
                 <ContactsView
+                  onBack={() => handleTabChange('apps')}
                   startAdding={startForm === 'contact'}
                   office={activeOffice ?? offices.find((o) => o.primary) ?? null}
                   bottomDock={dockElement}
