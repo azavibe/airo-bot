@@ -5,11 +5,8 @@ import {
   X,
   Settings,
   ListChecks,
-  PanelLeftClose,
-  PanelLeftOpen,
   LayoutGrid,
   Users,
-  GitBranch,
   MessageSquare,
   ChevronDown,
   Archive,
@@ -28,8 +25,6 @@ interface SidebarProps {
   activeThreadId: string | null;
   /** Shrunk to a rail of icons (desktop widths only). */
   rail?: boolean;
-  /** Shrinks the sidebar to icons or brings it back; absent hides the button. */
-  onToggleRail?: () => void;
   onSelectThread: (id: string) => void;
   /** Opens an office's group chat. */
   onOpenOffice: (office: Office) => void;
@@ -140,7 +135,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   threads,
   activeThreadId,
   rail = false,
-  onToggleRail,
   onSelectThread,
   onOpenOffice,
   onCloseMobile,
@@ -245,7 +239,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       : tr('Sign up, sign in & settings')
     : tr('Account & settings');
   const [collapsed, setCollapsed] = useState<string[]>(loadCollapsed);
-  const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
   const toggleOffice = (id: string) => {
     setCollapsed((prev) => {
@@ -281,7 +274,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       meta: agentCount > 0 ? <span className="text-[11px] text-neutral-500 font-mono">{agentCount}</span> : null,
     },
     { tab: 'contacts', label: tr('Contacts'), icon: <Contact className="w-4 h-4" /> },
-    { tab: 'workflows', label: tr('Workflows'), icon: <GitBranch className="w-4 h-4" /> },
   ];
   // Connections, devices and admin are sections of Settings (account row below).
 
@@ -296,24 +288,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <aside className="w-full h-full flex flex-col items-center text-neutral-300 overflow-hidden select-none" aria-label={tr('Sidebar')}>
         {contextMenu.menu}
         <div className="flex-1 min-h-0 w-full overflow-y-auto no-scrollbar flex flex-col items-center gap-1 pt-2.5 pb-3">
-          {onToggleRail && (
-            <button onClick={onToggleRail} className={railButton(false)} title="Show the sidebar" aria-label="Show the sidebar">
-              <PanelLeftOpen className="w-4 h-4" />
-            </button>
-          )}
-          <button
-            onClick={onNewOffice}
-            className={railButton(false)}
-            title={tr('New office')}
-            aria-label={tr('New office')}
-          >
-            <span className="w-6 h-6 rounded-full bg-accent text-accent-fg flex items-center justify-center">
-              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-            </span>
-          </button>
-          <button onClick={onOpenSearch} className={railButton(false)} title={`Search (${isMac ? '⌘K' : 'Ctrl K'})`} aria-label="Search">
-            <Search className="w-4 h-4" />
-          </button>
           {onOpenAiro && (
             <button
               onClick={onOpenAiro}
@@ -325,7 +299,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <AiroGlyph className="w-4 h-4" />
             </button>
           )}
-          {navItems.map((item) => (
+          {navItems.filter((item) => item.tab !== 'approvals').map((item) => (
             <button
               key={item.tab}
               onClick={() => go(item.tab)}
@@ -404,49 +378,42 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside className="w-full h-full flex flex-col text-neutral-300 overflow-hidden select-none">
       {contextMenu.menu}
       <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-3 pb-3">
-        {/* New and Search: level with the other panels' headers */}
-        <div className="h-14 flex items-center gap-1">
-          <button onClick={onNewOffice} className={`${rowClass(false)} !text-white flex-1`}>
-            <span className="w-5 h-5 -ml-0.5 rounded-full bg-accent text-accent-fg flex items-center justify-center flex-shrink-0">
-              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-            </span>
-            {tr('New office')}
-          </button>
-          {onToggleRail && !onCloseMobile && (
+        {/* On a phone (the drawer), New office and Search; on wider screens
+            they are in the bar across the top. */}
+        {onCloseMobile ? (
+          <>
+            <div className="h-14 flex items-center gap-1">
+              <button onClick={onNewOffice} className={`${rowClass(false)} !text-white flex-1`}>
+                <span className="w-5 h-5 -ml-0.5 rounded-full bg-accent text-accent-fg flex items-center justify-center flex-shrink-0">
+                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                </span>
+                {tr('New office')}
+              </button>
+              <button
+                onClick={onCloseMobile}
+                aria-label={tr('Close menu')}
+                className="md:hidden w-9 h-9 rounded-xl flex items-center justify-center hover:bg-white/10 text-neutral-400"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
             <button
-              onClick={onToggleRail}
-              title={tr('Shrink the sidebar to icons')}
-              aria-label={tr('Shrink the sidebar to icons')}
-              className="w-9 h-9 flex-shrink-0 rounded-xl flex items-center justify-center hover:bg-white/10 text-neutral-400 hover:text-white"
+              onClick={() => {
+                onOpenSearch();
+                onCloseMobile();
+              }}
+              className={rowClass(false)}
             >
-              <PanelLeftClose className="w-4 h-4" />
+              <Search className="w-4 h-4" />
+              <span className="flex-1 text-left">{tr('Search')}</span>
             </button>
-          )}
-          {onCloseMobile && (
-            <button
-              onClick={onCloseMobile}
-              aria-label={tr('Close menu')}
-              className="md:hidden w-9 h-9 rounded-xl flex items-center justify-center hover:bg-white/10 text-neutral-400"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
-        <button
-          onClick={() => {
-            onOpenSearch();
-            onCloseMobile?.();
-          }}
-          className={rowClass(false)}
-        >
-          <Search className="w-4 h-4" />
-          <span className="flex-1 text-left">{tr('Search')}</span>
-          <kbd className="hidden md:inline text-[10px] font-mono text-neutral-500">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
-        </button>
+          </>
+        ) : (
+          <div className="h-2.5" aria-hidden="true" />
+        )}
 
         {/* Menu */}
-        <nav className="mt-1 space-y-0.5">
+        <nav className={`${onCloseMobile ? 'mt-1' : ''} space-y-0.5`}>
           {onOpenAiro ? (
             <button
               onClick={() => {
@@ -467,7 +434,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </button>
             )
           )}
-          {navItems.map((item) => (
+          {/* Approvals is in the bar across the top, except on a phone. */}
+          {navItems.filter((item) => onCloseMobile || item.tab !== 'approvals').map((item) => (
             <button
               key={item.tab}
               onClick={() => go(item.tab)}

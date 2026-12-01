@@ -1,16 +1,14 @@
 pub mod admin;
 pub mod airo;
 pub mod auth;
+pub mod bots;
 pub mod connections;
 pub mod device;
 pub mod offices;
-pub mod procedures;
 pub mod team;
-pub mod templates;
 pub mod threads;
 pub mod updates;
 pub mod web;
-pub mod workflows;
 
 use askama::Template;
 use axum::extract::{FromRequest, Request};
@@ -67,9 +65,8 @@ pub fn wants_html(headers: &HeaderMap) -> bool {
         .is_some_and(|v| v.contains("text/html"))
 }
 
-/// An agent explicitly asking for unrendered content (a procedure body, a
-/// comment, a thread note, a bio -- anything markdown, see `crate::markdown`)
-/// gets the raw markdown back, not HTML and not JSON-wrapped-HTML. Kept
+/// An agent explicitly asking for unrendered content (a thread note, a bio --
+/// anything markdown, see `crate::markdown`) gets the raw markdown back, not HTML and not JSON-wrapped-HTML. Kept
 /// alongside `wants_html` since both read the same `Accept` header for the
 /// same reason: the wire format follows what's asked for, not who's asking.
 pub fn wants_plain_text(headers: &HeaderMap) -> bool {

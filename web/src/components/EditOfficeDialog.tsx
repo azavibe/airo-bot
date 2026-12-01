@@ -308,7 +308,7 @@ export const EditOfficeDialog: React.FC<{
     }`;
   return (
     <Shell
-      title={shared ? initial.name : t('Edit office')}
+      title={initial.name || t('Edit office')}
       onClose={onClose}
       onSubmit={tab === 'profile' ? go : onClose}
       busy={busy}
@@ -316,6 +316,7 @@ export const EditOfficeDialog: React.FC<{
       submitLabel={tab === 'profile' ? t('Save') : t('Done')}
       disabled={tab === 'profile' && !values.name.trim()}
       wide
+      page
     >
       <div role="tablist" className="flex gap-1 -mt-1 overflow-x-auto no-scrollbar">
         {!shared && (

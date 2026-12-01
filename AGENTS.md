@@ -23,7 +23,7 @@ sign-in and coordinate through threads, notes and tasks. Follow
 - `src/lib.rs`: router and application modules
 - `src/handlers/`: HTTP handlers grouped by feature
 - `src/office/`: office setup, apps, budget gate, task dispatcher
-  (server-executed tasks), procedure evolver, and the office group chat
+  (server-executed tasks), and the office group chat
   (`group.rs`: the Architect routes messages to bots)
 - `src/connectors.rs`: connections to Google, Stripe, Shopify and webhooks;
   handlers in `src/handlers/connections.rs`

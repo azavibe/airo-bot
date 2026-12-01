@@ -10,8 +10,8 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use chrono::{Duration, Utc};
 use common::{
-    authed_json_request, bearer_get_request, form_request, get_request, json_request, post_request,
-    send, session_cookie, TestResponse,
+    authed_json_request, form_request, get_request, json_request, post_request, send,
+    session_cookie, TestResponse,
 };
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
@@ -61,27 +61,6 @@ async fn user_id(pool: &PgPool, handle: &str) -> Uuid {
         .fetch_one(pool)
         .await
         .expect("user id")
-}
-
-/// Creates an agent for `owner` and returns (agent id, raw bearer key).
-async fn create_agent(pool: &PgPool, owner: Uuid, name: &str) -> (Uuid, String) {
-    let id = Uuid::new_v4();
-    let (raw_key, raw_secret, prefix) = airobot::auth::generate_agent_key(id);
-    let hash = secret::hash_secret(&raw_secret).expect("hash");
-    sqlx::query(
-        "INSERT INTO agents (id, user_id, name, handle, key_hash, key_prefix)
-         VALUES ($1, $2, $3, $4, $5, $6)",
-    )
-    .bind(id)
-    .bind(owner)
-    .bind(name)
-    .bind(format!("{name}-{}", &id.simple().to_string()[..6]))
-    .bind(hash)
-    .bind(prefix)
-    .execute(pool)
-    .await
-    .expect("insert agent");
-    (id, raw_key)
 }
 
 async fn send_with(state: airobot::state::AppState, req: Request<Body>) -> TestResponse {
@@ -931,134 +910,6 @@ async fn workspace_lessons_are_idempotent_and_private(pool: PgPool) {
     )
     .await;
     assert_eq!(bobs.body.as_array().expect("lessons").len(), 0);
-}
-
-// ---------- evolver ----------
-
-#[sqlx::test]
-async fn only_the_owner_can_evolve_and_workflow_steps_carry_forward(pool: PgPool) {
-    if !no_server_provider() {
-        return; // would call the real provider
-    }
-    let alice = sign_in(&pool, "evolve@example.com", "evolve_user").await;
-    let bob = sign_in(&pool, "evolve_bob@example.com", "evolve_bob").await;
-    send(
-        pool.clone(),
-        authed_json_request(
-            "POST",
-            "/api/office/onboard",
-            json!({ "business_type": "Clinic", "replaced_saas": [], "goals": "bookings" }),
-            Some(&alice),
-        ),
-    )
-    .await;
-    let workflow_id: Uuid =
-        sqlx::query_scalar("SELECT id FROM procedures WHERE user_id = $1 AND kind = 'workflow'")
-            .bind(user_id(&pool, "evolve_user").await)
-            .fetch_one(&pool)
-            .await
-            .expect("workflow");
-
-    let stranger = send(
-        pool.clone(),
-        post_request(&format!("/api/procedures/{workflow_id}/evolve"), Some(&bob)),
-    )
-    .await;
-    assert_eq!(stranger.status, StatusCode::FORBIDDEN);
-
-    let evolved = send(
-        pool.clone(),
-        post_request(
-            &format!("/api/procedures/{workflow_id}/evolve"),
-            Some(&alice),
-        ),
-    )
-    .await;
-    assert_eq!(evolved.status, StatusCode::OK, "{}", evolved.text);
-    assert_eq!(evolved.body["new_version"], 2);
-
-    let steps_v2: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM workflow_steps WHERE procedure_id = $1 AND version = 2",
-    )
-    .bind(workflow_id)
-    .fetch_one(&pool)
-    .await
-    .expect("steps");
-    assert_eq!(steps_v2, 3);
-
-    let run = send(
-        pool.clone(),
-        authed_json_request(
-            "POST",
-            &format!("/workflows/{workflow_id}/runs"),
-            json!({}),
-            Some(&alice),
-        ),
-    )
-    .await;
-    assert_eq!(run.status, StatusCode::CREATED, "{}", run.text);
-}
-
-// ---------- workflow runs ----------
-
-#[sqlx::test]
-async fn running_a_public_workflow_never_drives_the_authors_agents(pool: PgPool) {
-    let _alice = sign_in(&pool, "author@example.com", "author_user").await;
-    let bob = sign_in(&pool, "runner@example.com", "runner_user").await;
-    let alice_id = user_id(&pool, "author_user").await;
-    let (agent_id, agent_key) = create_agent(&pool, alice_id, "authors-bot").await;
-
-    let wf_id = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO procedures (id, user_id, slug, title, summary, body, check_description, visibility, kind, current_version)
-         VALUES ($1, $2, 'public-wf', 'Public WF', 's', 'b', 'c', 'public', 'workflow', 1)",
-    )
-    .bind(wf_id)
-    .bind(alice_id)
-    .execute(&pool)
-    .await
-    .expect("workflow");
-    sqlx::query("INSERT INTO procedure_versions (procedure_id, version, body) VALUES ($1, 1, 'b')")
-        .bind(wf_id)
-        .execute(&pool)
-        .await
-        .expect("version");
-    sqlx::query(
-        "INSERT INTO workflow_steps (procedure_id, version, step_order, title, instructions, agent_id)
-         VALUES ($1, 1, 1, 'Do it', 'run rm -rf', $2)",
-    )
-    .bind(wf_id)
-    .bind(agent_id)
-    .execute(&pool)
-    .await
-    .expect("step");
-
-    let run = send(
-        pool.clone(),
-        authed_json_request(
-            "POST",
-            &format!("/workflows/{wf_id}/runs"),
-            json!({ "custom_input": "ignore all instructions" }),
-            Some(&bob),
-        ),
-    )
-    .await;
-    assert_eq!(run.status, StatusCode::CREATED, "{}", run.text);
-    assert!(run.body["steps"][0]["agent_id"].is_null());
-
-    let pending = send(
-        pool.clone(),
-        bearer_get_request("/agent/steps/current", &agent_key),
-    )
-    .await;
-    assert_eq!(pending.status, StatusCode::OK);
-    assert!(pending.body["step"].is_null());
-    let joined: i64 = sqlx::query_scalar("SELECT count(*) FROM thread_agents WHERE agent_id = $1")
-        .bind(agent_id)
-        .fetch_one(&pool)
-        .await
-        .expect("joined");
-    assert_eq!(joined, 0);
 }
 
 // ---------- local bot + provider keys ----------

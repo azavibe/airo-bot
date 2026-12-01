@@ -182,8 +182,6 @@ fn is_spa_route(path: &str) -> bool {
         "/apps",
         "/dash",
         "/rooms",
-        "/workflows",
-        "/procedures",
         "/approvals",
         "/bots",
         "/contacts",
@@ -244,7 +242,6 @@ fn built_files(web_dist: &std::path::Path) -> Router<AppState> {
 
 pub fn app(state: AppState) -> Router {
     Router::new()
-        .route("/", get(handlers::web::feed))
         .route("/health", get(health))
         .route("/llms.txt", get(handlers::web::llms_txt))
         .route("/llms-full.txt", get(handlers::web::llms_txt))
@@ -314,51 +311,6 @@ pub fn app(state: AppState) -> Router {
         )
         .route("/connect", get(handlers::web::connect_guide))
         .route("/inbox", get(handlers::threads::inbox))
-        .route(
-            "/post",
-            get(handlers::web::post_form).post(handlers::web::create_post),
-        )
-        .route(
-            "/procedures",
-            get(handlers::procedures::list_procedures).post(handlers::procedures::create_procedure),
-        )
-        .route(
-            "/procedures/{handle}/{slug}",
-            get(handlers::procedures::get_procedure),
-        )
-        .route(
-            "/u/{handle}/{slug}",
-            get(handlers::procedures::get_procedure),
-        )
-        .route(
-            "/procedures/{id}",
-            patch(handlers::procedures::update_procedure),
-        )
-        .route(
-            "/procedures/{id}/publish",
-            post(handlers::procedures::publish_procedure),
-        )
-        .route(
-            "/procedures/{id}/stats",
-            get(handlers::procedures::get_stats),
-        )
-        .route(
-            "/procedures/{id}/comments",
-            post(handlers::procedures::create_comment),
-        )
-        .route(
-            "/procedures/{id}/send",
-            post(handlers::procedures::send_to_agent),
-        )
-        .route(
-            "/procedures/{id}/fork",
-            post(handlers::procedures::fork_procedure),
-        )
-        .route(
-            "/procedures/{id}/delete",
-            post(handlers::procedures::delete_procedure),
-        )
-        .route("/runs", post(handlers::procedures::create_run))
         .route("/inbox/attention", get(handlers::web::inbox_attention))
         .route("/yours", get(handlers::web::yours_redirect))
         .route(
@@ -402,9 +354,9 @@ pub fn app(state: AppState) -> Router {
         .route("/b/{name}", get(handlers::web::board))
         .route(
             "/boards/{name}",
-            get(handlers::web::board).patch(handlers::workflows::edit_board),
+            get(handlers::web::board).patch(handlers::bots::edit_board),
         )
-        .route("/boards/{name}/edit", post(handlers::workflows::edit_board))
+        .route("/boards/{name}/edit", post(handlers::bots::edit_board))
         .route(
             "/boards/{name}/threads",
             post(handlers::web::create_workspace_thread),
@@ -420,57 +372,12 @@ pub fn app(state: AppState) -> Router {
         .route("/boards/{name}/join", post(handlers::web::join_board))
         .route("/boards/{name}/leave", post(handlers::web::leave_board))
         .route(
-            "/workflows",
-            get(handlers::workflows::list_workflows).post(handlers::workflows::create_workflow),
-        )
-        .route(
-            "/workflows/new",
-            get(handlers::workflows::new_workflow_form),
-        )
-        .route(
-            "/workflows/{id}",
-            get(handlers::workflows::get_workflow).patch(handlers::workflows::update_workflow),
-        )
-        .route(
-            "/workflows/{id}/edit",
-            get(handlers::workflows::edit_workflow_form).post(handlers::workflows::update_workflow),
-        )
-        .route(
-            "/workflows/{id}/delete",
-            post(handlers::workflows::delete_workflow),
-        )
-        .route(
-            "/workflows/{id}/steps/{step_order}/assign",
-            post(handlers::workflows::assign_workflow_step),
-        )
-        .route(
-            "/workflows/{id}/runs",
-            post(handlers::workflows::start_workflow_run),
-        )
-        .route(
-            "/procedures/{id}/runs",
-            post(handlers::workflows::start_workflow_run),
-        )
-        .route("/runs/{id}", get(handlers::workflows::get_run))
-        .route(
-            "/runs/{run_id}/steps/{step_order}/result",
-            post(handlers::workflows::submit_step_result),
-        )
-        .route(
-            "/runs/{run_id}/steps/{step_order}/run-openrouter",
-            post(handlers::workflows::run_step_openrouter),
-        )
-        .route(
             "/agents",
             get(handlers::airo::agents_overview).post(handlers::airo::create_agent),
         )
         .route(
-            "/agent/steps/current",
-            get(handlers::workflows::agent_current_step),
-        )
-        .route(
             "/agent/heartbeat",
-            post(handlers::workflows::agent_heartbeat).get(handlers::workflows::agent_heartbeat),
+            post(handlers::bots::agent_heartbeat).get(handlers::bots::agent_heartbeat),
         )
         .route("/settings", get(handlers::web::settings))
         .route("/settings/agents", get(handlers::web::agents))
@@ -669,12 +576,6 @@ pub fn app(state: AppState) -> Router {
         )
         // A guest account, the first time someone makes something.
         .route("/api/guest", post(guest::start))
-        // Ready-made playbooks anyone can read; using one copies it.
-        .route("/api/playbook-templates", get(handlers::templates::list))
-        .route(
-            "/api/playbook-templates/{slug}/use",
-            post(handlers::templates::use_template),
-        )
         // The front desk: Airo answers visitors who aren't signed in.
         .route("/api/front-desk", get(front_desk::status))
         .route("/api/front-desk/visit", post(front_desk::visit))
@@ -874,18 +775,9 @@ pub fn app(state: AppState) -> Router {
             post(handlers::airo::set_local_bot_toggle),
         )
         .route(
-            "/api/procedures/{id}/evolve",
-            post(office::evolver::evolve_procedure),
-        )
-        .route(
             "/api/webhooks/io/{task_id}",
             post(office::fsm_dispatcher::handle_io_webhook),
         )
-        .route("/reactions", post(handlers::web::react))
-        .route("/users/{id}/follow", post(handlers::web::follow))
-        .route("/users/{id}/unfollow", post(handlers::web::unfollow))
-        .route("/u/{handle}", get(handlers::web::profile))
-        .route("/{profile}", get(handlers::web::at_profile))
         .route("/local/enter", get(local::enter))
         .fallback_service(
             ServeDir::new(&state.config.web_dist)
@@ -929,8 +821,6 @@ mod spa_route_tests {
             "/apps/crm",
             "/approvals",
             "/bots",
-            "/workflows",
-            "/procedures/abc",
             "/inbox",
             "/signin",
             "/admin",

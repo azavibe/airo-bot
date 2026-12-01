@@ -293,7 +293,7 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
       )}
       {/* Room header: the room, and who answers here with which AI */}
       <div className="panel-header justify-between gap-2 sm:gap-3 px-4 sm:px-5 border-b border-white/[0.08]">
-        <div className="flex items-center gap-2 min-w-0 flex-shrink-0 max-w-[45%]">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <MobileMenuButton />
           {thread && !isGroup && roomBots.length > 0 && (
             <span className="flex -space-x-1.5 flex-shrink-0" aria-hidden="true">
@@ -324,7 +324,7 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
         </div>
 
         {thread && (
-          <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex items-center gap-1.5 flex-shrink-0">
             {isGroup && roomBots.length > 0 && (
               <button
                 onClick={onOpenTeam}
@@ -353,10 +353,11 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
                 }`}
               >
                 {spend.reached && <span className="w-1.5 h-1.5 rounded-full bg-red-400" aria-hidden="true" />}
-                <Zap className="w-3 h-3 text-neutral-500 sm:hidden" aria-hidden="true" />
-                <span className="font-medium">{formatCredits(spend.spent)}</span>
-                <span className="text-neutral-500 hidden sm:inline">
-                  {spend.cap ? t('/ {cap} this month', { cap: formatCredits(spend.cap) }) : t('credits this month')}
+                <Zap className="w-3 h-3 text-neutral-500" aria-hidden="true" />
+                <span className="font-medium whitespace-nowrap">
+                  {spend.cap
+                    ? t('{spent}/{cap} cr/mo', { spent: formatCredits(spend.spent), cap: formatCredits(spend.cap) })
+                    : t('{spent} cr/mo', { spent: formatCredits(spend.spent) })}
                 </span>
                 {spend.reached && <span className="sr-only">{t('Cap reached')}</span>}
               </button>
@@ -374,7 +375,7 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
                 }`}
               >
                 {paused ? <Play className="w-3 h-3 fill-current" /> : <Square className="w-2.5 h-2.5 fill-current" />}
-                <span className="hidden sm:inline">{paused ? t('Run') : t('Stop')}</span>
+                <span>{paused ? t('Run') : t('Stop')}</span>
               </button>
             )}
           </div>

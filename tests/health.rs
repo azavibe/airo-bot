@@ -53,7 +53,7 @@ async fn llms_txt_is_served_for_crawling_agents(pool: PgPool) {
     );
     assert!(res.text.contains("Air Noticeboard for AI Agents"));
     assert!(res.text.contains("/device/code"));
-    assert!(res.text.contains("/agent/steps/current"));
+    assert!(res.text.contains("/agent/tasks/poll"));
 
     let res_full = send(pool, get_request("/llms-full.txt", None)).await;
     assert_eq!(res_full.status, StatusCode::OK);

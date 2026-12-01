@@ -1,7 +1,7 @@
 //! Guests: people trying Airobot before they sign up (migration 0077).
 //!
 //! The first time someone who isn't signed in makes something (an office,
-//! a bot, an app, a contact, a playbook), the app asks for a guest account
+//! a bot, an app, a contact), the app asks for a guest account
 //! ([`start`]): a real user with a placeholder address that is never
 //! written to and a session cookie like anyone else's. Everything they make
 //! is theirs and works as it would after signing up, with three limits:
@@ -209,7 +209,7 @@ pub async fn claim(
         Some(owner) => {
             // TODO(air): the guest's offices are shared with the existing
             // account rather than moved into it: moving means rewriting
-            // ownership in thirty-odd tables (bots, rooms, playbooks...).
+            // ownership in thirty-odd tables (bots, rooms, apps...).
             // Sharing keeps everything working with one row per office.
             sqlx::query(
                 "INSERT INTO workspace_members (id, workspace_id, user_id, role, created_at, updated_at)
@@ -262,19 +262,6 @@ fn guest_may_not(method: &Method, path: &str) -> bool {
     ];
     if NEVER.iter().any(|p| path.starts_with(p)) {
         return true;
-    }
-    // Playbooks: running one (AI) and anything others see (publishing,
-    // comments, sending) wait for the account; writing and editing don't.
-    for prefix in ["/procedures/", "/workflows/"] {
-        if let Some(rest) = path.strip_prefix(prefix) {
-            let mut parts = rest.split('/');
-            let _playbook = parts.next();
-            if let Some(action) = parts.next() {
-                if matches!(action, "runs" | "publish" | "comments" | "send") {
-                    return true;
-                }
-            }
-        }
     }
     // Per office: channels and sharing.
     if let Some(rest) = path.strip_prefix("/api/offices/") {
@@ -388,10 +375,6 @@ mod tests {
             "/api/sync/link",
             "/connect/openrouter",
             "/api/admin/front-desk",
-            "/procedures/1/runs",
-            "/workflows/1/runs",
-            "/procedures/1/publish",
-            "/procedures/1/comments",
         ] {
             assert!(guest_may_not(&post, path), "{path}");
         }
@@ -401,11 +384,6 @@ mod tests {
             "/api/offices/1/apps",
             "/api/office/onboard",
             "/threads/1/notes",
-            "/api/procedures",
-            "/procedures",
-            "/procedures/1",
-            "/procedures/1/fork",
-            "/api/playbook-templates/follow-up-a-new-lead/use",
         ] {
             assert!(!guest_may_not(&post, path), "{path}");
         }

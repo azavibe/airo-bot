@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
-import { Agent, Office, OfficeApp, Procedure, Thread } from '../types';
+import { Agent, Office, OfficeApp, Thread } from '../types';
 import type { Tab } from '../App';
 import { botModelLabel, roomName } from '../utils/format';
 import { roomLabel } from './Sidebar';
@@ -8,7 +8,7 @@ import { closeOnBackdrop } from '../utils/useEscape';
 import { msg, useLanguage, useT } from '../i18n';
 
 // One search for everything in the sidebar and beyond: rooms, bots, apps,
-// workflows, offices and pages. Ctrl/Cmd+K opens it from anywhere.
+// offices and pages. Ctrl/Cmd+K opens it from anywhere.
 
 interface Props {
   open: boolean;
@@ -17,14 +17,12 @@ interface Props {
   threads: Thread[];
   agents: Agent[];
   apps: OfficeApp[];
-  procedures: Procedure[];
   localEngine?: string | null;
   officeOf: (thread: Thread) => Office | undefined;
   onOpenRoom: (id: string) => void;
   onOpenOffice: (office: Office) => void;
   onOpenBot: (agent: Agent) => void;
   onOpenApp: (slug: string) => void;
-  onOpenWorkflow: (id: string) => void;
   onOpenTab: (tab: Tab) => void;
   /** Opens Settings, at a section when given. */
   onOpenSettings: (section?: 'connections') => void;
@@ -39,7 +37,7 @@ interface Item {
   run: () => void;
 }
 
-const GROUP_ORDER = [msg('Chats'), msg('Bot settings'), msg('Apps'), msg('Workflows'), msg('Offices'), msg('Go to')];
+const GROUP_ORDER = [msg('Chats'), msg('Bot settings'), msg('Apps'), msg('Offices'), msg('Go to')];
 
 export const SearchPalette: React.FC<Props> = (props) => {
   const { open, onClose } = props;
@@ -86,9 +84,6 @@ export const SearchPalette: React.FC<Props> = (props) => {
     p.apps.forEach((a) =>
       out.push({ key: `app-${a.id}`, group: 'Apps', label: a.title, detail: a.category, run: () => p.onOpenApp(a.slug) })
     );
-    p.procedures.forEach((w) =>
-      out.push({ key: `wf-${w.id}`, group: 'Workflows', label: w.title, detail: w.summary, run: () => p.onOpenWorkflow(w.id) })
-    );
     p.offices.forEach((o) =>
       out.push({
         key: `office-${o.id}`,
@@ -102,7 +97,6 @@ export const SearchPalette: React.FC<Props> = (props) => {
       [msg('Approvals'), () => p.onOpenTab('approvals')],
       [msg('Apps'), () => p.onOpenTab('apps')],
       [msg('Bots'), () => p.onOpenTab('bots')],
-      [msg('Workflows'), () => p.onOpenTab('workflows')],
       [msg('Connections'), () => p.onOpenSettings('connections')],
       [msg('Devices'), p.onOpenDevices],
       [msg('Settings'), () => p.onOpenSettings()],
@@ -111,7 +105,7 @@ export const SearchPalette: React.FC<Props> = (props) => {
     pages.forEach(([label, run]) => out.push({ key: `page-${label}`, group: 'Go to', label: tr(label), run }));
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.threads, props.agents, props.apps, props.procedures, props.offices, props.localEngine, lang]);
+  }, [props.threads, props.agents, props.apps, props.offices, props.localEngine, lang]);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -163,7 +157,7 @@ export const SearchPalette: React.FC<Props> = (props) => {
                 pick(results[cursor]);
               }
             }}
-            placeholder={tr('Search rooms, bots, apps and workflows')}
+            placeholder={tr('Search rooms, bots and apps')}
             aria-label={tr('Search')}
             className="flex-1 bg-transparent outline-none text-sm text-white placeholder-neutral-500"
           />

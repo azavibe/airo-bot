@@ -27,7 +27,7 @@
 //! weekly reports for the offices; the desktop doesn't, so they aren't posted
 //! twice.
 //!
-//! TODO(air): removing a bot from a room, workflows, schedules, lessons and
+//! TODO(air): removing a bot from a room, schedules, lessons and
 //! Drive-folder documents don't sync yet, and messages that arrive by sync
 //! show after a refresh rather than live.
 

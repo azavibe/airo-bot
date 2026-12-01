@@ -169,9 +169,6 @@ pub async fn serve(
     tokio::spawn(crate::office::fsm_dispatcher::run_dispatcher_loop(
         state.clone(),
     ));
-    tokio::spawn(crate::office::evolver::run_nightly_evolution_loop(
-        state.clone(),
-    ));
     tokio::spawn(crate::office::daily::run_daily_plan_loop(state.clone()));
     tokio::spawn(crate::telegram::run_loop(state.clone()));
     tokio::spawn(crate::slack::run_loop(state.clone()));

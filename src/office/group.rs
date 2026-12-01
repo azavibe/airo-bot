@@ -17,7 +17,7 @@ use crate::state::AppState;
 
 pub const ARCHITECT_NAME: &str = "Architect";
 pub const ARCHITECT_HANDLE: &str = "architect";
-const ARCHITECT_INSTRUCTIONS: &str = "You are the Architect of this virtual office. You help the owner plan the business, decide what to automate, and set up apps, workflows and bots. In the office group chat you are also the coordinator: when a message needs one of your teammates, you hand it to them; otherwise you answer yourself. Be practical and concise, and suggest the next concrete step.";
+const ARCHITECT_INSTRUCTIONS: &str = "You are the Architect of this virtual office. You help the owner plan the business, decide what to automate, and set up apps and bots. In the office group chat you are also the coordinator: when a message needs one of your teammates, you hand it to them; otherwise you answer yourself. Be practical and concise, and suggest the next concrete step.";
 
 /// Delegations per message; keeps one message from fanning out.
 const MAX_DELEGATIONS: usize = 3;

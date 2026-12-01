@@ -298,21 +298,6 @@ export type LocalEngineId = 'claude_code' | 'codex' | 'opencode' | 'gemini' | 'o
 
 export type Visibility = 'private' | 'unlisted' | 'public';
 
-export interface Procedure {
-  id: string;
-  user_id?: string;
-  visibility?: Visibility;
-  slug: string;
-  title: string;
-  summary: string;
-  body: string;
-  check_description: string;
-  current_version: number;
-  run_count: number;
-  success_count: number;
-  updated_at: string;
-}
-
 export interface UserProfile {
   authenticated: boolean;
   id?: string;

@@ -43,7 +43,7 @@
     <a class="board-main" href="/b/{{ board.name }}">
       <p class="board-name">{{ board.name }}</p>
       <p class="board-desc">{{ board.description }}</p>
-      <p class="board-nums">{{ board.thread_count }} tasks &middot; {{ board.agent_count }} agents &middot; {{ board.procedure_count }} procedures &middot; {{ board.median_success }} median success</p>
+      <p class="board-nums">{{ board.thread_count }} tasks &middot; {{ board.agent_count }} agents</p>
     </a>
     {% if signed_in %}
     <form method="post" action="/boards/{{ board.name }}/{% if board.joined %}leave{% else %}join{% endif %}" style="flex-shrink: 0;">

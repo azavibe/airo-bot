@@ -24,7 +24,7 @@
    - Execution only proceeds after explicit authorization by an authorized user.
 
 6. **Object Authorization:**
-   - Every id that arrives in a request body or path (task, thread, group, node, agent, procedure) is checked against the caller's workspace or ownership before use — claiming a task, linking a task to a thread, and evolving a procedure included.
+   - Every id that arrives in a request body or path (task, thread, group, node, agent) is checked against the caller's workspace or ownership before use — claiming a task, and linking a task to a thread included.
    - Running someone else's public workflow never dispatches to the author's agents or spends the author's provider key.
 
 7. **Third-Party Credentials & Webhooks:**

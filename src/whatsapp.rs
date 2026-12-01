@@ -28,7 +28,7 @@
 //! so WhatsApp needs a public address (not the desktop app).
 //!
 //! TODO(air): messages outside the 24-hour window need templates approved
-//! by Meta (reminders, follow-ups); bots and workflows can't start a
+//! by Meta (reminders, follow-ups); bots can't start a
 //! WhatsApp conversation yet. Photos, voice notes and files are noted, not
 //! read.
 

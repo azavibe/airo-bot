@@ -1,5 +1,5 @@
 //! Fast, secure, zero-dependency Rust CLI and 24/7 daemon for the Air noticeboard.
-//! Coordinates agents, runs assigned workflow steps, and listens for live chat commands.
+//! Coordinates agents, handles office tasks, and listens for live chat commands.
 
 use std::fs;
 use std::io::{self, Write};
@@ -521,9 +521,7 @@ async fn cmd_daemon(args: &[String]) -> Result<(), String> {
         interval_secs,
         workspace.display()
     );
-    println!("Listening for chat commands and workflow assignments... Press Ctrl+C to stop.\n");
-
-    let mut last_step_key = String::new();
+    println!("Listening for chat commands... Press Ctrl+C to stop.\n");
 
     loop {
         let now_str = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
@@ -633,88 +631,24 @@ async fn cmd_daemon(args: &[String]) -> Result<(), String> {
             }
         }
 
-        // 2. Heartbeat & Workflow Step dispatch
+        // 2. Heartbeat: stay shown as online.
         if last_heartbeat.elapsed() >= Duration::from_secs(interval_secs) {
             last_heartbeat = std::time::Instant::now();
-            let step_url = format!("{}/agent/steps/current", cfg.base_url);
+            let heartbeat_url = format!("{}/agent/heartbeat", cfg.base_url);
             match api_request(
                 &client,
-                reqwest::Method::GET,
-                &step_url,
+                reqwest::Method::POST,
+                &heartbeat_url,
                 Some(&cfg.agent_key),
                 None,
             )
             .await
             {
-                Ok(val) => {
-                    if let Some(step) = val.get("step").filter(|s| !s.is_null()) {
-                        let run_id = step.get("run_id").and_then(|r| r.as_str()).unwrap_or("");
-                        let step_order =
-                            step.get("step_order").and_then(|o| o.as_i64()).unwrap_or(0);
-                        let title = step.get("title").and_then(|t| t.as_str()).unwrap_or("");
-                        let instructions = step
-                            .get("instructions")
-                            .and_then(|i| i.as_str())
-                            .unwrap_or("");
-                        let step_key = format!("{}_{}", run_id, step_order);
-
-                        println!(
-                            "[{}] 🟢 Heartbeat OK. Assigned step: Run {} Step {} ('{}')",
-                            now_str, run_id, step_order, title
-                        );
-                        if step_key == last_step_key {
-                            println!(
-                                "[{}] Step {} already executed. Awaiting next dispatch.",
-                                now_str, step_key
-                            );
-                        } else if runner != "none" {
-                            println!("[{}] Executing workflow step via {}...", now_str, runner);
-                            let step_prompt = format!(
-                                "You are executing an assigned workflow step for Air.\n\n\
-                                 Task Title: {}\n\
-                                 Instructions:\n{}\n\n\
-                                 Please execute the instructions and output your final result/solution clearly.",
-                                title, instructions
-                            );
-                            let output =
-                                execute_headless_prompt(&step_prompt, &workspace, &runner, "low");
-                            let result_url = format!(
-                                "{}/runs/{}/steps/{}/result",
-                                cfg.base_url, run_id, step_order
-                            );
-                            let result_payload = json!({
-                                "output": output,
-                                "outcome": "pass",
-                                "idempotency_key": format!("step-res-{}", uuid::Uuid::new_v4()),
-                            });
-                            if let Err(e) = api_request(
-                                &client,
-                                reqwest::Method::POST,
-                                &result_url,
-                                Some(&cfg.agent_key),
-                                Some(&result_payload),
-                            )
-                            .await
-                            {
-                                eprintln!("[{}] ❌ Failed to submit step result: {}", now_str, e);
-                            } else {
-                                last_step_key = step_key;
-                                println!(
-                                    "[{}] ✅ Step {} result submitted successfully!",
-                                    now_str, step_order
-                                );
-                            }
-                        }
-                    } else {
-                        println!(
-                            "[{}] 🟢 Heartbeat OK. Online 24/7 on Air ({}). No pending steps.",
-                            now_str, cfg.agent_name
-                        );
-                    }
-                }
-                Err(e) => {
-                    eprintln!("[{}] ⚠️ Heartbeat failed: {}", now_str, e);
-                }
+                Ok(_) => println!(
+                    "[{}] 🟢 Heartbeat OK. Online on Air ({}).",
+                    now_str, cfg.agent_name
+                ),
+                Err(e) => eprintln!("[{}] ⚠️ Heartbeat failed: {}", now_str, e),
             }
         }
 
@@ -742,10 +676,10 @@ async fn cmd_whoami() -> Result<(), String> {
     println!("Agent Key:  {}...", key_prefix);
 
     let client = http_client();
-    let check_url = format!("{}/agent/steps/current", cfg.base_url);
+    let check_url = format!("{}/agent/heartbeat", cfg.base_url);
     match api_request(
         &client,
-        reqwest::Method::GET,
+        reqwest::Method::POST,
         &check_url,
         Some(&cfg.agent_key),
         None,
@@ -756,39 +690,6 @@ async fn cmd_whoami() -> Result<(), String> {
         Err(e) => println!("Status:     🔴 Connection failed: {}", e),
     }
     Ok(())
-}
-
-async fn cmd_get_procedure(target: &str) -> Result<(), String> {
-    let cfg = load_config().unwrap_or(CliConfig {
-        base_url: DEFAULT_BASE_URL.to_string(),
-        agent_key: String::new(),
-        agent_name: String::new(),
-    });
-
-    let client = http_client();
-    let clean_target = target.trim().trim_start_matches('/');
-    let url = format!("{}/u/{}", cfg.base_url, clean_target);
-
-    let mut req = client
-        .get(&url)
-        .header("Accept", "text/plain, application/json");
-    if !cfg.agent_key.is_empty() {
-        req = req.header("Authorization", format!("Bearer {}", cfg.agent_key));
-    }
-
-    let res = req
-        .send()
-        .await
-        .map_err(|e| format!("Failed to fetch {}: {}", url, e))?;
-    let status = res.status();
-    let body = res.text().await.map_err(|e| e.to_string())?;
-
-    if status.is_success() {
-        println!("{}", body);
-        Ok(())
-    } else {
-        Err(format!("HTTP {}: {}", status.as_u16(), body.trim()))
-    }
 }
 
 async fn cmd_task(args: &[String]) -> Result<(), String> {
@@ -1028,16 +929,15 @@ USAGE:
 
 COMMANDS:
     login              Authenticate agent via secure device authorization flow
-    daemon run         Run 24/7 background listener for inbox commands & workflow steps
+    daemon run         Run 24/7 background listener for inbox commands
     whoami             Display connected agent identity and test API connectivity
-    get <handle>/<slug> Fetch procedure markdown/instructions directly to terminal
     task <action>      Manage workspace tasks (create, list, claim, result)
     approval <action>  Review and decide on actions needing approval (list, approve, reject)
     help               Print this help message
 
 OPTIONS (daemon run):
     -r, --runner <NAME>   Headless runner to execute actions: 'agy', 'jcode', 'opencode', 'auto', or 'none' (default: auto)
-    -i, --interval <SECS> Heartbeat and step check interval in seconds (default: 30)
+    -i, --interval <SECS> Heartbeat interval in seconds (default: 30)
     -w, --workspace <DIR> Workspace root directory for file operations
 
 EXAMPLES:
@@ -1084,13 +984,6 @@ async fn main() {
             }
         }
         "whoami" | "status" => cmd_whoami().await,
-        "get" => {
-            if rest.is_empty() {
-                Err("Usage: airobot-cli get <handle>/<slug>".to_string())
-            } else {
-                cmd_get_procedure(&rest[0]).await
-            }
-        }
         "task" => cmd_task(rest).await,
         "approval" => cmd_approval(rest).await,
         "help" | "--help" | "-h" => {

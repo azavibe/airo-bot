@@ -6,7 +6,7 @@ import { HeaderButton, PageHeader } from './PageHeader';
 import { RowMenu, RowMenuItem, useContextMenu } from './RowMenu';
 import { agentStatus, botModelLabel, formatCredits, statusToneClass } from '../utils/format';
 
-// The Bots page works like Workflows: the bots as cards on the left, the
+// The Bots page: the bots as cards on the left, the
 // chosen bot's settings on the right (in the page, not a dialog). On a
 // phone the list and a bot take turns, with a back button.
 
@@ -289,7 +289,7 @@ export const BotsView: React.FC<BotsViewProps> = ({
         }
       />
 
-      {/* List and the chosen bot, like Workflows */}
+      {/* List and the chosen bot */}
       <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 gap-5 p-4 sm:p-6 overflow-hidden">
         <div className={`col-span-12 md:col-span-5 h-full min-h-0 overflow-y-auto pr-1 ${showingDetail ? 'hidden md:block' : ''}`}>
           {list}

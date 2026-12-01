@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { Agent } from '../types';
 import { useEscape, closeOnBackdrop } from '../utils/useEscape';
 import { translate, useT } from '../i18n';
+import { PageHeader } from './PageHeader';
 
 // Small dialogs for naming, renaming and deleting offices and rooms. Each
 // one reports a failure inline and stays open, so nothing fails silently.
@@ -18,10 +19,60 @@ export const Shell: React.FC<{
   disabled?: boolean;
   /** A wider dialog (Edit office). */
   wide?: boolean;
+  /** A page in the main area, like Bots or Settings, instead of a dialog. */
+  page?: boolean;
   children?: React.ReactNode;
-}> = ({ title, onClose, onSubmit, busy, error, submitLabel, danger, disabled, wide, children }) => {
+}> = ({ title, onClose, onSubmit, busy, error, submitLabel, danger, disabled, wide, page, children }) => {
   useEscape(true, onClose);
   const t = useT();
+  const buttons = (
+    <>
+      <button
+        type="button"
+        onClick={onClose}
+        className="px-3.5 py-1.5 rounded-xl text-xs text-neutral-300 hover:text-white hover:bg-white/10 transition-colors"
+      >
+        {t('Cancel')}
+      </button>
+      <button
+        type="submit"
+        disabled={busy || disabled}
+        className={`px-4 py-1.5 rounded-xl text-xs font-semibold transition-colors disabled:opacity-40 ${
+          danger ? 'bg-red-500/80 text-white hover:bg-red-500' : 'bg-accent text-accent-fg hover:bg-accent/90'
+        }`}
+      >
+        {busy ? t('Working…') : submitLabel}
+      </button>
+    </>
+  );
+  if (page) {
+    return (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSubmit();
+        }}
+        className="h-full min-h-0 flex flex-col"
+        aria-label={title}
+      >
+        <PageHeader
+          title={title}
+          actions={
+            <button type="button" onClick={onClose} aria-label={t('Close')} title={t('Close')} className="p-1.5 rounded-full text-neutral-400 hover:text-white hover:bg-white/10">
+              <X className="w-4 h-4" />
+            </button>
+          }
+        />
+        <div className="flex-1 min-h-0 overflow-y-auto">
+          <div className="max-w-2xl mx-auto px-4 sm:px-6 py-5 space-y-4">{children}</div>
+        </div>
+        <div className="flex-shrink-0 px-4 sm:px-6 py-3 border-t border-white/[0.08] flex items-center justify-end gap-2">
+          {error && <p className="mr-auto text-xs text-red-300">{error}</p>}
+          {buttons}
+        </div>
+      </form>
+    );
+  }
   return (
     <div
       onClick={closeOnBackdrop(onClose)}
@@ -45,24 +96,7 @@ export const Shell: React.FC<{
         </div>
         {children}
         {error && <p className="text-xs text-red-300">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-3.5 py-1.5 rounded-xl text-xs text-neutral-300 hover:text-white hover:bg-white/10 transition-colors"
-          >
-            {t('Cancel')}
-          </button>
-          <button
-            type="submit"
-            disabled={busy || disabled}
-            className={`px-4 py-1.5 rounded-xl text-xs font-semibold transition-colors disabled:opacity-40 ${
-              danger ? 'bg-red-500/80 text-white hover:bg-red-500' : 'bg-accent text-accent-fg hover:bg-accent/90'
-            }`}
-          >
-            {busy ? t('Working…') : submitLabel}
-          </button>
-        </div>
+        <div className="flex justify-end gap-2">{buttons}</div>
       </form>
     </div>
   );

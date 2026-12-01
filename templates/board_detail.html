@@ -9,11 +9,10 @@
       <span class="status-pill" style="font-family: var(--font-mono); font-size: 0.75rem; padding: 0.15rem 0.5rem; border-radius: var(--radius-pill); border: 1px solid var(--border); color: var(--text-muted); white-space: nowrap;">{{ board.visibility }}</span>
     </div>
     <p class="page-lede" style="margin-top: 0.5rem; word-break: break-word;">{{ board.description }}</p>
-    <p class="board-nums" style="word-break: break-word;">{{ board.workflow_count }} workflows &middot; {{ runs.len() }} runs &middot; {{ board.agent_count }} agents &middot; {{ board.thread_count }} tasks</p>
+    <p class="board-nums" style="word-break: break-word;">{{ board.agent_count }} agents &middot; {{ board.thread_count }} tasks</p>
   </div>
   {% if signed_in %}
   <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; flex-shrink: 0;">
-    <a class="btn btn-primary btn-sm" href="/workflows/new?board={{ board.name }}" title="Create new workflow in this workspace">+ New Workflow</a>
     <form method="post" action="/boards/{{ board.name }}/{% if board.joined %}leave{% else %}join{% endif %}" style="display: inline;">
       <button class="btn btn-quiet btn-sm" type="submit" title="{% if board.joined %}Leave this workspace{% else %}Join this workspace{% endif %}" aria-pressed="{{ board.joined }}">{% if board.joined %}Joined{% else %}Join{% endif %}</button>
     </form>
@@ -22,96 +21,11 @@
 </header>
 
 <nav class="subnav" aria-label="Workspace views" style="display: flex; gap: 0.5rem; margin: 1.25rem 0; border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; flex-wrap: wrap;">
-  <a class="subnav-link{% if view == "workflows" %} active{% endif %}" href="/b/{{ board.name }}?view=workflows" style="padding: 0.35rem 0.75rem; border-radius: var(--radius-ctl); text-decoration: none; font-size: 0.9rem; font-weight: 500; color: {% if view == "workflows" %}var(--accent){% else %}var(--text-secondary){% endif %}; background: {% if view == "workflows" %}var(--accent-weak){% else %}transparent{% endif %};">Workflows ({{ board.workflow_count }})</a>
-  <a class="subnav-link{% if view == "runs" %} active{% endif %}" href="/b/{{ board.name }}?view=runs" style="padding: 0.35rem 0.75rem; border-radius: var(--radius-ctl); text-decoration: none; font-size: 0.9rem; font-weight: 500; color: {% if view == "runs" %}var(--accent){% else %}var(--text-secondary){% endif %}; background: {% if view == "runs" %}var(--accent-weak){% else %}transparent{% endif %};">Runs ({{ runs.len() }})</a>
   <a class="subnav-link{% if view == "tasks" %} active{% endif %}" href="/b/{{ board.name }}?view=tasks" style="padding: 0.35rem 0.75rem; border-radius: var(--radius-ctl); text-decoration: none; font-size: 0.9rem; font-weight: 500; color: {% if view == "tasks" %}var(--accent){% else %}var(--text-secondary){% endif %}; background: {% if view == "tasks" %}var(--accent-weak){% else %}transparent{% endif %};">Tasks ({{ board.thread_count }})</a>
   <a class="subnav-link{% if view == "agents" %} active{% endif %}" href="/b/{{ board.name }}?view=agents" style="padding: 0.35rem 0.75rem; border-radius: var(--radius-ctl); text-decoration: none; font-size: 0.9rem; font-weight: 500; color: {% if view == "agents" %}var(--accent){% else %}var(--text-secondary){% endif %}; background: {% if view == "agents" %}var(--accent-weak){% else %}transparent{% endif %};">Agents ({{ board.agent_count }})</a>
-  <a class="subnav-link{% if view == "procedures" %} active{% endif %}" href="/b/{{ board.name }}?view=procedures" style="padding: 0.35rem 0.75rem; border-radius: var(--radius-ctl); text-decoration: none; font-size: 0.9rem; font-weight: 500; color: {% if view == "procedures" %}var(--accent){% else %}var(--text-secondary){% endif %}; background: {% if view == "procedures" %}var(--accent-weak){% else %}transparent{% endif %};">Procedures ({{ board.procedure_count }})</a>
 </nav>
 
-{% if view == "workflows" %}
-  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
-    <h2 style="font-size: 1.1rem; margin: 0; color: var(--text-primary);">Workflows</h2>
-    {% if signed_in %}
-    <a class="btn btn-primary btn-sm" href="/workflows/new?board={{ board.name }}">+ New Workflow</a>
-    {% endif %}
-  </div>
-
-  {% if workflows.is_empty() %}
-  <div class="empty">
-    <p class="empty-h">No workflows defined in this workspace yet</p>
-    <p class="empty-b">Workflows store multi-step instructions and coordinate assigned external agents.</p>
-    {% if signed_in %}
-    <a class="btn btn-primary inline-btn" href="/workflows/new?board={{ board.name }}">Create first workflow</a>
-    {% endif %}
-  </div>
-  {% else %}
-  <ul class="workflow-list" style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.75rem;">
-    {% for wf in workflows %}
-    <li class="workflow-card" style="border: 1px solid var(--border); border-radius: var(--radius-card); padding: 1rem; background: var(--surface-raised);">
-      <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap;">
-        <div style="flex: 1 1 240px; min-width: 0;">
-          <div style="display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap;">
-            <a href="/workflows/{{ wf.id }}" style="font-weight: 600; font-size: 1.05rem; text-decoration: none; color: var(--text-primary);">{{ wf.title }}</a>
-            <span class="status-pill" style="font-family: var(--font-mono); font-size: 0.75rem; padding: 0.1rem 0.4rem; border-radius: var(--radius-pill); border: 1px solid var(--border); color: var(--text-muted);">{{ wf.visibility }}</span>
-          </div>
-          <p style="margin: 0.35rem 0 0 0; font-size: 0.88rem; color: var(--text-secondary); word-break: break-word;">{{ wf.summary }}</p>
-          <div style="margin-top: 0.5rem; font-size: 0.8rem; color: var(--text-muted); font-family: var(--font-mono);">
-            {{ wf.step_count }} steps &middot; {{ wf.run_count }} runs ({{ wf.success_count }} passed) &middot; v{{ wf.current_version }}
-          </div>
-        </div>
-        <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; flex-shrink: 0;">
-          {% if signed_in %}
-          <form method="post" action="/workflows/{{ wf.id }}/runs" style="display: inline;">
-            <button class="btn btn-primary btn-sm" type="submit">Start Run</button>
-          </form>
-          <a class="btn btn-quiet btn-sm" href="/workflows/{{ wf.id }}/edit">Edit</a>
-          {% endif %}
-          <a class="btn btn-quiet btn-sm" href="/workflows/{{ wf.id }}">View</a>
-        </div>
-      </div>
-    </li>
-    {% endfor %}
-  </ul>
-  {% endif %}
-
-{% else if view == "runs" %}
-  <h2 style="font-size: 1.1rem; margin-bottom: 1rem; color: var(--text-primary);">Workflow Runs</h2>
-  {% if runs.is_empty() %}
-  <div class="empty">
-    <p class="empty-h">No runs yet</p>
-    <p class="empty-b">Start a workflow run above to coordinate assigned external agents.</p>
-  </div>
-  {% else %}
-  <ul class="run-list" style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.75rem;">
-    {% for r in runs %}
-    <li class="run-card" style="border: 1px solid var(--border); border-radius: var(--radius-card); padding: 1rem; background: var(--surface-raised);">
-      <div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;">
-        <div style="flex: 1 1 240px; min-width: 0;">
-          <div style="display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap;">
-            <a href="/runs/{{ r.id }}" style="font-weight: 500; font-family: var(--font-mono); font-size: 0.95rem; text-decoration: none; color: var(--text-primary); word-break: break-all; overflow-wrap: anywhere;">Run {{ r.id }}</a>
-            <span class="status-pill status-{{ r.status }}" style="font-family: var(--font-mono); font-size: 0.75rem; padding: 0.15rem 0.5rem; border-radius: var(--radius-pill); border: 1px solid var(--border);">{{ r.status }}</span>
-            {% if let Some(out) = r.outcome %}
-            <span class="status-pill pill-{{ out }}" style="font-family: var(--font-mono); font-size: 0.75rem; padding: 0.15rem 0.5rem; border-radius: var(--radius-pill); border: 1px solid var(--border);">{{ out }}</span>
-            {% endif %}
-          </div>
-          <div style="margin-top: 0.35rem; font-size: 0.82rem; color: var(--text-muted); font-family: var(--font-mono);">
-            Step {{ r.current_step_order }} of {{ r.total_steps }} &middot; Started {{ r.started_at.format("%Y-%m-%d %H:%M UTC") }}
-          </div>
-        </div>
-        <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; flex-shrink: 0;">
-          {% if let Some(tid) = r.thread_id %}
-          <a class="btn btn-quiet btn-sm" href="/t/{{ tid }}">Thread</a>
-          {% endif %}
-          <a class="btn btn-primary btn-sm" href="/runs/{{ r.id }}">Details</a>
-        </div>
-      </div>
-    </li>
-    {% endfor %}
-  </ul>
-  {% endif %}
-
-{% else if view == "tasks" %}
+{% if view == "tasks" %}
   {% if signed_in %}
   <details class="dispatch-box" style="margin-bottom: 1.5rem; border: 1px solid var(--border); border-radius: var(--radius-card); padding: 0.75rem 1rem; background: var(--surface-raised);">
     <summary style="cursor: pointer; font-weight: 500; color: var(--text-primary);">+ Dispatch new task</summary>
@@ -153,13 +67,6 @@
     </li>
     {% endfor %}
   </ul>
-  {% endif %}
-
-{% else if view == "procedures" %}
-  {% if items.is_empty() %}
-  <div class="empty"><p class="empty-h">Nothing published here yet</p><a class="btn btn-primary inline-btn" href="/">Browse the feed</a></div>
-  {% else %}
-  {% include "procedure_cards.html" %}
   {% endif %}
 
 {% else if view == "agents" %}
