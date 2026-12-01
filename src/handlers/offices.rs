@@ -56,6 +56,8 @@ pub struct OfficeItem {
     pub role: String,
     /// Whose office it is, for one shared with this person.
     pub owner_handle: Option<String>,
+    /// Icons and colours chosen for its apps, by app slug.
+    pub app_looks: serde_json::Value,
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
@@ -109,7 +111,7 @@ pub async fn list_for(pool: &sqlx::PgPool, user_id: Uuid) -> Result<Vec<OfficeIt
                     LIMIT 1), 'member') END AS role,
                 CASE WHEN w.owner_user_id = $1 THEN NULL ELSE (
                     SELECT u.handle FROM users u WHERE u.id = w.owner_user_id) END AS owner_handle,
-                w.created_at
+                w.app_looks, w.created_at
          FROM workspaces w
          WHERE w.deleted_at IS NULL
            AND (w.owner_user_id = $1 OR EXISTS (

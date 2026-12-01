@@ -3,6 +3,8 @@ import { OfficeApp, OfficeRecord } from '../types';
 import { ServerDrivenAppRenderer } from './ServerDrivenAppRenderer';
 import { RowMenu } from './RowMenu';
 import { HeaderButton, MobileMenuButton, PageHeader } from './PageHeader';
+import { AppCards, AppTarget } from './AppCards';
+import { AppIcon, AppLook, lookOf } from '../utils/appLook';
 import {
   Layers,
   Video,
@@ -10,7 +12,7 @@ import {
   Kanban,
   Plus,
   ShieldCheck,
-  ChevronDown,
+  ArrowLeft,
 } from 'lucide-react';
 
 interface AppsHubProps {
@@ -40,6 +42,17 @@ interface AppsHubProps {
   /** The office these apps belong to. */
   officeName?: string;
   bottomDock?: React.ReactNode;
+  /** Show the apps as cards (the page's start) rather than one app. */
+  showCards?: boolean;
+  onShowCards?: () => void;
+  onOpenContacts?: () => void;
+  officeId?: string | null;
+  looks?: Record<string, AppLook> | null;
+  canEdit?: boolean;
+  canImport?: boolean;
+  onLooksChanged?: (looks: Record<string, AppLook>) => void;
+  onImported?: (target: AppTarget) => void;
+  onNotice?: (kind: 'ok' | 'error', text: string) => void;
 }
 
 export const AppsHub: React.FC<AppsHubProps> = ({
@@ -63,9 +76,18 @@ export const AppsHub: React.FC<AppsHubProps> = ({
   bottomDock,
   onQuickAction,
   onConvertRecord,
+  showCards = false,
+  onShowCards,
+  onOpenContacts,
+  officeId,
+  looks,
+  canEdit = false,
+  canImport = false,
+  onLooksChanged,
+  onImported,
+  onNotice,
 }) => {
   const [provisioning, setProvisioning] = useState<string | null>(null);
-  const [pickerOpen, setPickerOpen] = useState(false);
   const archivedApps = allApps.filter((a) => !!a.archived_at);
   const apps = allApps.filter((a) => !a.archived_at);
 
@@ -80,10 +102,7 @@ export const AppsHub: React.FC<AppsHubProps> = ({
           {onUnarchiveApp && (
             <button
               type="button"
-              onClick={() => {
-                setPickerOpen(false);
-                onUnarchiveApp(app);
-              }}
+              onClick={() => onUnarchiveApp(app)}
               className="text-[12px] text-neutral-300 hover:text-white"
             >
               Restore
@@ -92,10 +111,7 @@ export const AppsHub: React.FC<AppsHubProps> = ({
           {onDeleteApp && (
             <button
               type="button"
-              onClick={() => {
-                setPickerOpen(false);
-                onDeleteApp(app);
-              }}
+              onClick={() => onDeleteApp(app)}
               className="text-[12px] text-red-300 hover:text-red-200"
             >
               Delete
@@ -260,51 +276,58 @@ export const AppsHub: React.FC<AppsHubProps> = ({
     );
   }
 
-  // If apps exist: one header with the app picker, Design and Add, then the
-  // active app. A picker instead of a row of tabs keeps working with many apps.
+  // The apps as cards: the page's start, and where "back" goes.
+  if (showCards || !activeApp) {
+    return (
+      <div className="w-full h-full flex flex-col justify-between overflow-hidden select-none">
+        <PageHeader
+          title="Apps"
+          meta={officeName}
+          description="Where your office keeps its work. Bots fill them; open one to see it."
+          actions={<HeaderButton primary icon={<Plus className="w-3.5 h-3.5" />} label="Add app" onClick={onOpenOnboard} />}
+        />
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-5">
+          <AppCards
+            apps={apps}
+            looks={looks}
+            counts={Object.fromEntries(apps.map((a) => [a.slug, records[a.slug]?.length ?? a.record_count]))}
+            showContacts={!!onOpenContacts}
+            officeId={officeId}
+            canEdit={canEdit}
+            canImport={canImport}
+            onLooksChanged={onLooksChanged}
+            onImported={onImported}
+            onNotice={onNotice}
+            onArchive={onArchiveApp}
+            onDelete={onDeleteApp}
+            onAdd={onOpenOnboard}
+            onOpen={(target) => (target === 'contacts' ? onOpenContacts?.() : onSelectApp(target.slug))}
+          />
+          {archivedList && <div className="glass-card py-1 border-white/10 max-w-md">{archivedList}</div>}
+        </div>
+        {bottomDock && <div className="panel-footer !h-auto min-h-[66px] px-3 py-2.5 justify-center">{bottomDock}</div>}
+      </div>
+    );
+  }
+
+  // One app: back to the cards, its name, then Design and Add.
   const picker = (
-    <div className="relative flex items-center gap-2 min-w-0">
+    <div className="flex items-center gap-2 min-w-0">
       <MobileMenuButton />
       <button
-        onClick={() => setPickerOpen((v) => !v)}
-        aria-haspopup="listbox"
-        aria-expanded={pickerOpen}
-        className="flex items-center gap-2 min-w-0 text-left rounded-xl px-2 py-1 -ml-2 hover:bg-white/[0.05] transition-colors"
+        type="button"
+        onClick={onShowCards}
+        title="All apps"
+        aria-label="All apps"
+        className="w-8 h-8 -ml-1 flex-shrink-0 rounded-lg flex items-center justify-center text-neutral-400 hover:text-white hover:bg-white/10 transition-colors"
       >
-        <span>
-          <span className="block text-lg sm:text-xl font-bold text-white tracking-tight truncate">{activeApp?.title}</span>
-          <span className="block text-xs text-neutral-400 mt-0.5">
-            {officeName ? `${officeName} · ` : ''}
-            {apps.length} {apps.length === 1 ? 'app' : 'apps'}
-          </span>
-        </span>
-        <ChevronDown className={`w-4 h-4 text-neutral-400 transition-transform ${pickerOpen ? 'rotate-180' : ''}`} />
+        <ArrowLeft className="w-4 h-4" />
       </button>
-      {pickerOpen && (
-        <ul
-          role="listbox"
-          className="absolute z-30 top-full mt-1 left-0 min-w-[240px] max-h-[50vh] overflow-y-auto py-1 rounded-xl border border-white/10 bg-surface shadow-2xl"
-        >
-          {apps.map((app) => (
-            <li key={app.id}>
-              <button
-                role="option"
-                aria-selected={app.slug === activeApp?.slug}
-                onClick={() => {
-                  setPickerOpen(false);
-                  onSelectApp(app.slug);
-                }}
-                className={`w-full text-left px-3 py-2 text-[13px] transition-colors hover:bg-white/[0.06] ${
-                  app.slug === activeApp?.slug ? 'text-white font-medium' : 'text-neutral-300'
-                }`}
-              >
-                {app.title}
-              </button>
-            </li>
-          ))}
-          {archivedList && <li className="border-t border-white/10 mt-1">{archivedList}</li>}
-        </ul>
-      )}
+      <AppIcon look={lookOf(activeApp, looks)} size={32} />
+      <span className="min-w-0">
+        <span className="block text-lg sm:text-xl font-bold text-white tracking-tight truncate">{activeApp.title}</span>
+        {officeName && <span className="block text-xs text-neutral-400 mt-0.5 truncate">{officeName}</span>}
+      </span>
     </div>
   );
 

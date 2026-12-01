@@ -3,6 +3,7 @@ pub mod architect;
 pub mod budget_gate;
 pub mod contacts;
 pub mod context;
+pub mod csv_io;
 pub mod daily;
 pub mod documents;
 pub mod fsm_dispatcher;

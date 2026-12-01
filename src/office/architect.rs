@@ -28,7 +28,7 @@ const MAX_RECORDS: i64 = 500;
 
 /// 64-bit FNV-1a over the record's canonical JSON. Stable across Rust
 /// releases (std's `DefaultHasher` is not), so stored hashes keep matching.
-fn calculate_content_hash(data: &serde_json::Value) -> i64 {
+pub(crate) fn calculate_content_hash(data: &serde_json::Value) -> i64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in data.to_string().bytes() {
         hash ^= u64::from(byte);
@@ -79,7 +79,7 @@ async fn app_workspace(
 /// `app_workspace` for what invited people may do too: viewers read apps
 /// and records, members also add and change records. Setting apps up stays
 /// the owner's (`app_workspace`).
-async fn app_workspace_as(
+pub(crate) async fn app_workspace_as(
     state: &AppState,
     caller: &Caller,
     office: Option<Uuid>,
@@ -787,7 +787,10 @@ pub async fn list_office_apps(
     )
     .await?;
     let apps = sqlx::query_as::<_, OfficeApp>(&format!(
-        "SELECT {APP_COLUMNS} FROM office_apps
+        "SELECT {APP_COLUMNS},
+                (SELECT count(*) FROM office_records r
+                 WHERE r.app_id = office_apps.id AND r.deleted_at IS NULL) AS record_count
+         FROM office_apps
          WHERE workspace_id = $1 AND deleted_at IS NULL
          ORDER BY created_at ASC"
     ))

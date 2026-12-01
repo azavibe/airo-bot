@@ -153,6 +153,8 @@ export interface OfficeApp {
   archived_at?: string | null;
   created_at: string;
   updated_at: string;
+  /** How many records it holds. */
+  record_count?: number;
 }
 
 export interface AgentTaskPlan {
@@ -245,6 +247,8 @@ export interface Office {
   /** The person's role here (issue #29): their own office, or one they
    *  were invited to as a member (chats, approves) or viewer (reads). */
   role?: 'owner' | 'member' | 'viewer';
+  /** Icons and colours chosen for its apps, by app slug. */
+  app_looks?: Record<string, { icon?: string; color?: string }>;
   /** Whose office it is, when it's shared with this person. */
   owner_handle?: string | null;
 }

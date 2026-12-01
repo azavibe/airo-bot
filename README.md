@@ -67,7 +67,7 @@ to manage.
 |---|---|
 | 💬 **One team chat** | The Architect routes every message to the right bot; `@name` talks to one bot directly. Bots reply with one-tap buttons and answer boxes. |
 | 🚀 **Starts on its own** | After setup every bot posts a first-week plan and starts working. Each morning the Architect hands out the day's tasks. |
-| 📋 **Built-in apps** | Kanban pipelines, tables and charts for leads, appointments, tickets, invoices and posts, shared by you and the bots, with one-tap "Ask the team" jobs. |
+| 📋 **Built-in apps** | Kanban pipelines, tables and charts for leads, appointments, tickets, invoices and posts, shared by you and the bots, with one-tap "Ask the team" jobs. Import and export any app as CSV, so moving from another CRM takes one file. |
 | 🧠 **Memory, contacts and documents** | The office remembers facts and your decisions; one contact per customer with its own memory and timeline; bots answer from your price lists, FAQs, policies and website pages and say which one they used. |
 | 🎯 **Goals that move** | A goal with milestones the Architect proposes and you keep, opt-in check-ins, and a weekly report counted from your data. |
 | 🔁 **Recurring jobs** | "Every Monday at 9, list overdue invoices": set it in chat, and the bot does it on schedule and says honestly how it went. |

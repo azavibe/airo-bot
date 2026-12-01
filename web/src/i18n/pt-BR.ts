@@ -499,7 +499,25 @@ const words: Dictionary = {
   "Up to {n} files go with one message.": "Até {n} arquivos por mensagem.",
   "Search rooms, bots and apps": "Buscar salas, bots e apps",
   "{spent}/{cap} cr/mo": "{spent}/{cap} cr/mês",
-  "{spent} cr/mo": "{spent} cr/mês"
+  "{spent} cr/mo": "{spent} cr/mês",
+  "1 record": "1 registro",
+  "{n} records": "{n} registros",
+  "All apps": "Todos os apps",
+  "Archive app": "Arquivar app",
+  "Delete app": "Excluir app",
+  "Change icon…": "Mudar ícone…",
+  "Colour": "Cor",
+  "Icon": "Ícone",
+  "Icon for {app}": "Ícone de {app}",
+  "Or an emoji": "Ou um emoji",
+  "Export CSV": "Exportar CSV",
+  "Import CSV…": "Importar CSV…",
+  "Open": "Abrir",
+  "That file is too big. Split it into files under 900 KB.": "O arquivo é grande demais. Divida em arquivos com menos de 900 KB.",
+  "{added} added to {app}.": "{added} adicionados a {app}.",
+  "{added} added to {app}; {already} were already there.": "{added} adicionados a {app}; {already} já estavam lá.",
+  "{app} options": "Opções de {app}",
+  "{n} contacts added from {file}.": "{n} contatos adicionados de {file}."
 };
 
 export default words;

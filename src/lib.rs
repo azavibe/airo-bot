@@ -438,6 +438,18 @@ pub fn app(state: AppState) -> Router {
             post(office::contacts::import_contacts),
         )
         .route(
+            "/api/offices/{id}/contacts/export",
+            get(office::csv_io::export_contacts),
+        )
+        .route(
+            "/api/offices/{id}/contacts/import-csv",
+            post(office::csv_io::import_contacts),
+        )
+        .route(
+            "/api/offices/{id}/app-look",
+            post(office::csv_io::set_app_look),
+        )
+        .route(
             "/api/contacts/{id}",
             get(office::contacts::get_contact).patch(office::contacts::update_contact),
         )
@@ -718,6 +730,14 @@ pub fn app(state: AppState) -> Router {
         .route(
             "/api/office/apps/install",
             post(office::architect::install_office_app),
+        )
+        .route(
+            "/api/office/apps/{slug}/export",
+            get(office::csv_io::export_app),
+        )
+        .route(
+            "/api/office/apps/{slug}/import",
+            post(office::csv_io::import_app),
         )
         .route(
             "/api/office/apps/{slug}/records",
