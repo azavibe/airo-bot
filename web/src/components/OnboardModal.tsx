@@ -5,7 +5,7 @@ import { useEscape, closeOnBackdrop } from '../utils/useEscape';
 export interface OfficeSetup {
   /** The office's name (also the company name for a business setup). */
   name: string;
-  /** Optional; flavours the starter workflows. */
+  /** Optional; what kind of business this is. */
   businessType: string;
   /** What the office handles. Empty: just the office, no rooms or bots. */
   teams: string[];

@@ -17,14 +17,13 @@ app and the desktop app share one version number. A release is tagged
 - `OWNER_EMAILS` on the server names the platform's owners: always its
   admins, and never limited by credits (what they spend is still recorded).
 - Try everything without an account. The first time someone who isn't
-  signed in makes something (an office, a bot, an app, a contact, a
-  playbook), they get a guest office: no email, everything works except AI
+  signed in makes something (an office, a bot, an app, a
+  contact), they get a guest office: no email, everything works except AI
   (bots start once the account exists) and outside connections. Signing up
   keeps all of it, even when the email link opens in another browser; an
   email that already has an account gets the guest's office added to it.
   Unclaimed guest offices are removed after 30 days. Pages for visitors now
-  start the work right away ("Set up your team", "Add your first contact",
-  "Write a playbook"), and a slim line says how long the guest office is
+  start the work right away ("Set up your team", "Add your first contact"), and a slim line says how long the guest office is
   kept, with the way to keep it.
 - `airobot sign-in-link you@example.com` on the server prints a one-time
   sign-in link, for the first sign-in before mail is set up.
@@ -38,12 +37,6 @@ app and the desktop app share one version number. A release is tagged
 - Airo has a face. It greets you in the middle of the page, looks at the
   message bar while you type, thinks while it answers, talks while it reads
   aloud and smiles when your office is ready.
-- Playbook templates. The Workflows page has ready-made playbooks that
-  anyone can read, signed in or not: follow up a new lead, turn a quote
-  into an invoice, chase an unpaid invoice, answer a customer question,
-  book an appointment, plan a week of social posts, ask for a review.
-  "Use this playbook" copies one into your playbooks to change as you like,
-  with no email needed; running it needs your account.
 - Drag files onto the chat (or paste them into the message bar): they wait
   as chips above it, and when you send, they're added to the office's
   documents, so your bots can read them, and the message says what was
@@ -84,10 +77,18 @@ app and the desktop app share one version number. A release is tagged
 - Saving your OpenRouter key in Settings → Account said "invalid form body"
   and saved nothing. It now saves (encrypted), is used by all your bots,
   and saving again replaces it.
-- Playbooks written on the Workflows page can be run: their numbered lines
-  become the steps. Before, Run said the playbook had no steps.
 
 ### Changed
+- One bar across the top, the same on the web and in the desktop app: the
+  logo, **New office** (+), **Search** and the sidebar toggle over the
+  sidebar, and Approvals (with how many wait) on the right. The sidebar
+  keeps Apps, Bots, Contacts and your offices; on a phone its menu still
+  has New office, Search and Approvals.
+- Editing an office opens as a page in the main area, not a pop-up, and an
+  office's "bots" button opens the Bots page.
+- The chat header is shorter, so Stop always fits: the office's spend reads
+  like "0 cr/mo".
+- The Approvals tab shows how many wait in a coloured badge.
 - The chat and the apps can trade places: drag a panel's grip (the small
   bar at its top edge) onto the other, or click it, and the apps sit in the
   middle with the chat at the side. The panel on the right has a handle on
@@ -130,8 +131,16 @@ app and the desktop app share one version number. A release is tagged
   Airo is always one tap away.
 - The dashboard's footer tells visitors and guests that bots work with an
   account, instead of showing an empty credit balance.
-- Guests can write and edit playbooks; running, publishing and commenting
-  wait until they create their account.
+
+### Removed
+- **Workflows are gone.** An office and its bots are the workflow: bots add
+  and move records in the apps, ask before risky changes (approvals), and
+  run recurring jobs. Workflow steps only produced text and could not touch
+  the apps, so the Workflows page, playbooks, runs, the public playbook
+  templates and the "Improve" button are removed, and new offices no
+  longer start with two sample workflows. The old public feed, posts,
+  profiles and follows built on them go too. Outside agents pick up the
+  office's tasks (`/agent/tasks/poll`) instead of workflow steps.
 
 ## 0.8.2 — 2026-11-29
 

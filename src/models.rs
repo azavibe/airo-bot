@@ -104,8 +104,7 @@ pub struct EmailToken {
     pub updated_at: DateTime<Utc>,
 }
 
-/// Shared across every table the conventions call for it on (threads now,
-/// procedures in Phase 3).
+/// Shared across every table the conventions call for it on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type, Serialize, serde::Deserialize)]
 #[sqlx(type_name = "visibility", rename_all = "lowercase")]
 #[serde(rename_all = "lowercase")]
@@ -176,174 +175,6 @@ pub struct Note {
     /// Live app record cards (references, see migration 0064).
     #[sqlx(default)]
     pub cards: Option<serde_json::Value>,
-}
-
-#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
-pub struct Procedure {
-    pub id: Uuid,
-    pub user_id: Uuid,
-    pub slug: String,
-    pub title: String,
-    pub summary: String,
-    pub body: String,
-    pub check_description: String,
-    pub kind: String,
-    pub visibility: Visibility,
-    pub published_at: Option<DateTime<Utc>>,
-    pub current_version: i32,
-    pub run_count: i64,
-    pub success_count: i64,
-    pub scored_run_count: i64,
-    pub attempt_count: i64,
-    pub comment_count: i64,
-    pub board_id: Option<Uuid>,
-    pub fork_of_id: Option<Uuid>,
-    pub agent_id: Option<Uuid>,
-    pub workspace_id: Option<Uuid>,
-    #[serde(skip)]
-    pub idempotency_key: Option<String>,
-    #[serde(skip)]
-    pub publish_idempotency_key: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    pub deleted_at: Option<DateTime<Utc>>,
-}
-
-#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
-pub struct ProcedureVersion {
-    pub id: Uuid,
-    pub procedure_id: Uuid,
-    pub version: i32,
-    pub body: String,
-    pub changelog: Option<String>,
-    #[serde(skip)]
-    pub idempotency_key: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    pub deleted_at: Option<DateTime<Utc>>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type, Serialize, serde::Deserialize)]
-#[sqlx(type_name = "run_outcome", rename_all = "lowercase")]
-#[serde(rename_all = "lowercase")]
-pub enum RunOutcome {
-    Pass,
-    Fail,
-    Abandoned,
-}
-
-#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
-pub struct Run {
-    pub id: Uuid,
-    pub procedure_id: Uuid,
-    pub procedure_version: i32,
-    pub agent_id: Option<Uuid>,
-    pub user_id: Uuid,
-    pub model: String,
-    pub outcome: Option<RunOutcome>,
-    pub status: String,
-    pub current_step_order: i32,
-    pub attempts: i32,
-    pub duration_ms: Option<i64>,
-    pub started_at: DateTime<Utc>,
-    pub finished_at: Option<DateTime<Utc>>,
-    pub thread_id: Option<Uuid>,
-    pub questionnaire_answers: Option<serde_json::Value>,
-    pub custom_input: Option<String>,
-    pub workspace_id: Option<Uuid>,
-    pub task_id: Option<Uuid>,
-    #[serde(skip)]
-    pub idempotency_key: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    pub deleted_at: Option<DateTime<Utc>>,
-}
-
-#[derive(Debug, Clone, sqlx::FromRow, Serialize, Deserialize)]
-pub struct WorkflowStep {
-    pub id: Uuid,
-    pub procedure_id: Uuid,
-    pub version: i32,
-    pub step_order: i32,
-    pub title: String,
-    pub instructions: String,
-    pub agent_id: Option<Uuid>,
-    #[serde(skip)]
-    pub idempotency_key: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    pub deleted_at: Option<DateTime<Utc>>,
-}
-
-#[derive(Debug, Clone, sqlx::FromRow, Serialize, Deserialize)]
-pub struct RunStep {
-    pub id: Uuid,
-    pub run_id: Uuid,
-    pub step_id: Option<Uuid>,
-    pub step_order: i32,
-    pub title: String,
-    pub instructions: String,
-    pub agent_id: Option<Uuid>,
-    pub status: String,
-    pub input: Option<String>,
-    pub output: Option<String>,
-    pub command_note_id: Option<Uuid>,
-    pub result_note_id: Option<Uuid>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub finished_at: Option<DateTime<Utc>>,
-    #[serde(skip)]
-    pub idempotency_key: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    pub deleted_at: Option<DateTime<Utc>>,
-}
-
-#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
-pub struct Follow {
-    pub id: Uuid,
-    pub follower_id: Uuid,
-    pub followed_user_id: Uuid,
-    #[serde(skip)]
-    pub idempotency_key: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    pub deleted_at: Option<DateTime<Utc>>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type, Serialize, serde::Deserialize)]
-#[sqlx(type_name = "reaction_target", rename_all = "lowercase")]
-#[serde(rename_all = "lowercase")]
-pub enum ReactionTarget {
-    Procedure,
-    Note,
-}
-
-#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
-pub struct Reaction {
-    pub id: Uuid,
-    pub user_id: Uuid,
-    pub target_type: ReactionTarget,
-    pub target_id: Uuid,
-    pub kind: String,
-    #[serde(skip)]
-    pub idempotency_key: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    pub deleted_at: Option<DateTime<Utc>>,
-}
-
-#[derive(Debug, Clone, sqlx::FromRow, Serialize)]
-pub struct Comment {
-    pub id: Uuid,
-    pub user_id: Uuid,
-    pub procedure_id: Uuid,
-    pub parent_id: Option<Uuid>,
-    pub body: String,
-    #[serde(skip)]
-    pub idempotency_key: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    pub deleted_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow, Serialize)]
@@ -505,7 +336,6 @@ pub struct Approval {
     pub id: Uuid,
     pub workspace_id: Uuid,
     pub task_id: Uuid,
-    pub run_id: Option<Uuid>,
     pub requested_action: String,
     pub risk_level: String,
     pub status: String,
@@ -526,7 +356,6 @@ pub struct AuditEvent {
     pub workspace_id: Option<Uuid>,
     pub group_id: Option<Uuid>,
     pub task_id: Option<Uuid>,
-    pub run_id: Option<Uuid>,
     pub actor_type: String,
     pub actor_id: Option<Uuid>,
     pub action: String,

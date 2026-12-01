@@ -168,8 +168,8 @@ export const AppsPanel: React.FC<AppsPanelProps> = ({
             >
               {t(tab)}
               {tab === 'Approvals' && pendingApprovals.length > 0 && (
-                <span className="ml-1.5 px-1.5 bg-white/20 rounded-full text-[10px] text-white font-mono">
-                  {pendingApprovals.length}
+                <span className="ml-1.5 inline-flex min-w-[18px] h-[18px] px-1 items-center justify-center rounded-full bg-accent text-accent-fg text-[10.5px] font-semibold align-middle">
+                  {pendingApprovals.length > 99 ? '99+' : pendingApprovals.length}
                 </span>
               )}
               {subTab === tab && <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-accent rounded-full" />}

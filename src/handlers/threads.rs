@@ -1530,7 +1530,7 @@ async fn post_limit_note(
                 thread_id,
                 agent_id,
                 &format!(
-                    "I start working {GUEST_NOTE_MARKER}. Everything you've set up here (this office, its apps, contacts and playbooks) comes with you."
+                    "I start working {GUEST_NOTE_MARKER}. Everything you've set up here (this office, its apps and contacts) comes with you."
                 ),
             )
             .await;

@@ -4,9 +4,8 @@ import { msg, useT } from '../i18n';
 import { BotAvatar } from './BotAvatar';
 import { ExampleLabel, GuestIntro, GuestPage, OpenAuth } from './GuestWelcome';
 
-// Approvals, Bots and Contacts for someone who isn't signed in (Workflows
-// shows its real templates instead):
-// what the page does, with a made-up example marked as one. The examples
+// Approvals, Bots and Contacts for someone who isn't signed in: what the
+// page does, with a made-up example marked as one. The examples
 // are fixed text, not data, so nothing here calls the server.
 
 interface Props {

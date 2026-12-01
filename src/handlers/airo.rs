@@ -47,7 +47,6 @@ pub async fn record_audit(
     workspace_id: Option<Uuid>,
     group_id: Option<Uuid>,
     task_id: Option<Uuid>,
-    run_id: Option<Uuid>,
     actor_type: &str,
     actor_id: Option<Uuid>,
     action: &str,
@@ -58,20 +57,19 @@ pub async fn record_audit(
 ) -> Result<(), AppError> {
     sqlx::query(
         "INSERT INTO audit_events (
-            id, workspace_id, group_id, task_id, run_id,
+            id, workspace_id, group_id, task_id,
             actor_type, actor_id, action, target_type, target_id,
             payload, result, created_at, updated_at
         )
         VALUES (
-            gen_random_uuid(), $1, $2, $3, $4,
-            $5, $6, $7, $8, $9,
-            $10, $11, now(), now()
+            gen_random_uuid(), $1, $2, $3,
+            $4, $5, $6, $7, $8,
+            $9, $10, now(), now()
         )",
     )
     .bind(workspace_id)
     .bind(group_id)
     .bind(task_id)
-    .bind(run_id)
     .bind(actor_type)
     .bind(actor_id)
     .bind(action)
@@ -209,7 +207,6 @@ pub async fn get_or_create_default_workspace(
     let _ = record_audit(
         pool,
         Some(ws.id),
-        None,
         None,
         None,
         "system",
@@ -640,7 +637,6 @@ pub async fn create_task(
             Some(ws.id),
             None,
             Some(task.id),
-            None,
             "user",
             Some(caller.user_id()),
             "task.assigned",
@@ -657,7 +653,6 @@ pub async fn create_task(
         Some(ws.id),
         body.group_id,
         Some(task.id),
-        None,
         actor_type,
         actor_id,
         "task.created",
@@ -944,7 +939,6 @@ pub async fn claim_task(
         Some(task.workspace_id),
         task.group_id,
         Some(task.id),
-        None,
         actor_type,
         Some(actor_id),
         "task.claimed",
@@ -1087,7 +1081,6 @@ pub async fn post_task_result(
         Some(task.workspace_id),
         task.group_id,
         Some(task.id),
-        None,
         actor_type,
         Some(actor_id),
         if new_status == "completed" {
@@ -1178,7 +1171,6 @@ pub async fn assign_task(
         Some(ws.id),
         None,
         Some(task.id),
-        None,
         "user",
         Some(caller.user_id()),
         "task.assigned",
@@ -1258,7 +1250,6 @@ pub async fn register_node(
     let _ = record_audit(
         &state.pool,
         Some(ws.id),
-        None,
         None,
         None,
         "user",
@@ -1625,7 +1616,6 @@ pub async fn decide_approval(
         Some(approval.workspace_id),
         None,
         Some(approval.task_id),
-        approval.run_id,
         "user",
         Some(caller.user_id()),
         "approval.decided",
@@ -1906,8 +1896,7 @@ pub async fn agents_overview(
     Query(q): Query<AgentsQuery>,
 ) -> Result<Response, AppError> {
     if !wants_html(&headers) {
-        return crate::handlers::workflows::list_connected_agents(State(state), caller, headers)
-            .await;
+        return crate::handlers::bots::list_connected_agents(State(state), caller, headers).await;
     }
     let ws = get_or_create_default_workspace(&state.pool, caller.user_id()).await?;
     let needle = q.q.unwrap_or_default().trim().to_lowercase();
@@ -2069,7 +2058,6 @@ pub async fn create_agent(
 
     let _ = record_audit(
         &state.pool,
-        None,
         None,
         None,
         None,

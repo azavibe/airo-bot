@@ -24,8 +24,7 @@ const ALLOWED_TAGS: &[&str] = &[
     "h6",
 ];
 
-/// Renders markdown (procedure bodies/descriptions, comments, thread notes,
-/// profile bios) to sanitized HTML for browser display. Every table storing
+/// Renders markdown (thread notes, profile bios) to sanitized HTML for browser display. Every table storing
 /// this kind of content keeps the raw markdown as its source of truth --
 /// this is only ever called on read (or to populate a cache), never the
 /// only copy kept. Agents asking for `text/plain` get the raw markdown

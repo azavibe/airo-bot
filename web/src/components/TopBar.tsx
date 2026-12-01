@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { Minus, Square, Copy, X, ListChecks, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Minus, Square, Copy, X, ListChecks, PanelLeftClose, PanelLeftOpen, Plus, Search } from 'lucide-react';
 import { UpdateButton } from './UpdateButton';
 import { useT } from '../i18n';
 
-// The desktop app's window has no system title bar (src-tauri/src/lib.rs),
-// so the app draws its own, in its own colours: a drag area (double-click
-// maximizes) and the window buttons. macOS keeps its traffic lights over
-// the page, so there the bar only leaves room for them. In a browser this
-// renders nothing.
+// The bar across the top, the same in the desktop app and in a browser:
+// the logo, New office, Search and the sidebar toggle over the sidebar
+// (the toggle at its right edge), and Approvals on the right. The desktop
+// window has no system title bar (src-tauri/src/lib.rs), so there the bar is
+// also the drag area (double-click maximizes) and has the window buttons;
+// macOS keeps its traffic lights over the page, so there it leaves room.
+// TODO(air): the browser's bar has room on the right where the desktop has
+// its window buttons; what goes there is still to decide.
 
 type TauriWindow = {
   minimize: () => Promise<void>;
@@ -29,7 +32,7 @@ const currentWindow = (): TauriWindow | null => {
 export const isDesktopApp = (): boolean => !!(window as any).__TAURI__;
 const isMac = (): boolean => /Mac/i.test(navigator.platform || navigator.userAgent);
 
-interface DesktopTitleBarProps {
+interface TopBarProps {
   /** Approvals waiting; shown as a badge on the Approvals button. */
   approvalsCount?: number;
   approvalsActive?: boolean;
@@ -37,14 +40,18 @@ interface DesktopTitleBarProps {
   /** The left sidebar shrunk to icons. */
   sidebarCollapsed?: boolean;
   onToggleSidebar?: () => void;
+  onNewOffice?: () => void;
+  onOpenSearch?: () => void;
 }
 
-export const DesktopTitleBar: React.FC<DesktopTitleBarProps> = ({
+export const TopBar: React.FC<TopBarProps> = ({
   approvalsCount = 0,
   approvalsActive = false,
   onOpenApprovals,
   sidebarCollapsed = false,
   onToggleSidebar,
+  onNewOffice,
+  onOpenSearch,
 }) => {
   const [win] = useState(currentWindow);
   const [maximized, setMaximized] = useState(false);
@@ -62,8 +69,14 @@ export const DesktopTitleBar: React.FC<DesktopTitleBarProps> = ({
     return () => unlisten?.();
   }, [win]);
 
-  if (!win) return null;
   const mac = isMac();
+  // Traffic lights sit over the page only in the macOS app.
+  const lights = !!win && mac;
+  // Over the sidebar: the shell's padding (16px) plus the sidebar, which is
+  // 3 of the main grid's 12 columns (14px gaps) or a 68px rail.
+  const overSidebar = sidebarCollapsed ? undefined : 'calc((100vw - 186px) / 4 + 44px)';
+  const iconButton =
+    'w-7 h-7 flex-shrink-0 rounded-lg flex items-center justify-center text-neutral-400 hover:text-white hover:bg-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40';
 
   const button =
     'h-full w-11 flex items-center justify-center text-neutral-400 hover:text-white hover:bg-white/10 transition-colors';
@@ -72,20 +85,42 @@ export const DesktopTitleBar: React.FC<DesktopTitleBarProps> = ({
     <div
       data-tauri-drag-region
       className="h-9 flex-shrink-0 flex items-stretch justify-between select-none"
-      style={{ paddingLeft: mac ? 76 : 14 }}
     >
-      <div data-tauri-drag-region className="flex items-center gap-2 text-[12px] font-medium text-neutral-400 min-w-0">
-        {!mac && (
+      <div
+        data-tauri-drag-region
+        className="flex items-center gap-1 min-w-0 pr-1"
+        style={{ paddingLeft: lights ? 76 : 16, width: overSidebar, minWidth: overSidebar ? undefined : 'max-content' }}
+      >
+        {!lights && (
           <img src="/assets/airobot-logo.svg" alt="" className="w-4 h-4 opacity-80 pointer-events-none" draggable={false} />
         )}
-        <span data-tauri-drag-region className="truncate">
+        <span data-tauri-drag-region className="ml-1 mr-2 text-[12px] font-medium text-neutral-400 truncate">
           Airobot
         </span>
+        {onNewOffice && (
+          <button type="button" onClick={onNewOffice} className={iconButton} title={t('New office')} aria-label={t('New office')}>
+            <span className="w-[18px] h-[18px] rounded-full bg-accent text-accent-fg flex items-center justify-center">
+              <Plus className="w-3 h-3 stroke-[2.5]" />
+            </span>
+          </button>
+        )}
+        {onOpenSearch && (
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            className={iconButton}
+            title={`${t('Search')} (${mac ? '⌘K' : 'Ctrl K'})`}
+            aria-label={t('Search')}
+          >
+            <Search className="w-4 h-4" />
+          </button>
+        )}
+        <span data-tauri-drag-region className="flex-1 self-stretch" />
         {onToggleSidebar && (
           <button
             type="button"
             onClick={onToggleSidebar}
-            className="ml-1 w-7 h-7 rounded-lg flex items-center justify-center text-neutral-400 hover:text-white hover:bg-white/10 transition-colors"
+            className={iconButton}
             title={sidebarCollapsed ? t('Show the sidebar') : t('Shrink the sidebar to icons')}
             aria-label={sidebarCollapsed ? t('Show the sidebar') : t('Shrink the sidebar to icons')}
           >
@@ -93,6 +128,7 @@ export const DesktopTitleBar: React.FC<DesktopTitleBarProps> = ({
           </button>
         )}
       </div>
+      <span data-tauri-drag-region className="flex-1" />
       <div className="flex items-stretch">
         <UpdateButton place="bar" />
         {onOpenApprovals && (
@@ -114,7 +150,7 @@ export const DesktopTitleBar: React.FC<DesktopTitleBarProps> = ({
             )}
           </button>
         )}
-      {!mac && (
+      {win && !mac && (
         <div className="flex items-stretch">
           <button type="button" className={button} onClick={() => win.minimize()} title={t('Minimize')} aria-label={t('Minimize')}>
             <Minus className="w-4 h-4" />

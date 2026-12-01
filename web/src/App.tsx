@@ -8,7 +8,7 @@ import { AuthModal } from './components/AuthModal';
 import { SETTINGS_PATHS, SYNC_CODE_KEY, settingsSectionFromPath } from './components/settingsPaths';
 import type { SettingsSection } from './components/settingsPaths';
 import { BottomDock } from './components/BottomDock';
-import { DesktopTitleBar, isDesktopApp } from './components/DesktopTitleBar';
+import { TopBar, isDesktopApp } from './components/TopBar';
 import { RecordsProvider } from './state/records';
 import type { RecordEventMessage } from './state/records';
 import { lazyScreen, preloadScreens } from './utils/lazyScreen';
@@ -36,7 +36,6 @@ import {
   OfficeRecord,
   Approval,
   Agent,
-  Procedure,
   WorkspaceWallet,
   UserProfile,
   AgentTaskPlan,
@@ -49,7 +48,6 @@ import {
 const AppsHub = lazyScreen(() => import('./components/AppsHub'), (m) => m.AppsHub);
 const ApprovalsView = lazyScreen(() => import('./components/ApprovalsView'), (m) => m.ApprovalsView);
 const BotsView = lazyScreen(() => import('./components/BotsView'), (m) => m.BotsView);
-const WorkflowsView = lazyScreen(() => import('./components/WorkflowsView'), (m) => m.WorkflowsView);
 const OnboardModal = lazyScreen(() => import('./components/OnboardModal'), (m) => m.OnboardModal);
 const SettingsView = lazyScreen(() => import('./components/SettingsView'), (m) => m.SettingsView);
 const ConnectModal = lazyScreen(() => import('./components/ConnectModal'), (m) => m.ConnectModal);
@@ -59,10 +57,9 @@ const GuestApprovals = lazyScreen(() => import('./components/GuestPages'), (m) =
 const GuestBots = lazyScreen(() => import('./components/GuestPages'), (m) => m.GuestBots);
 const GuestContacts = lazyScreen(() => import('./components/GuestPages'), (m) => m.GuestContacts);
 const SearchPalette = lazyScreen(() => import('./components/SearchPalette'), (m) => m.SearchPalette);
-const TeamModal = lazyScreen(() => import('./components/TeamModal'), (m) => m.TeamModal);
 const EditOfficeDialog = lazyScreen(() => import('./components/EditOfficeDialog'), (m) => m.EditOfficeDialog);
 
-export type Tab = 'chat' | 'apps' | 'approvals' | 'bots' | 'contacts' | 'workflows' | 'settings';
+export type Tab = 'chat' | 'apps' | 'approvals' | 'bots' | 'contacts' | 'settings';
 
 const TAB_PATHS: Record<Tab, string> = {
   chat: '/',
@@ -70,7 +67,6 @@ const TAB_PATHS: Record<Tab, string> = {
   approvals: '/approvals',
   bots: '/bots',
   contacts: '/contacts',
-  workflows: '/workflows',
   settings: '/settings',
 };
 
@@ -80,7 +76,6 @@ const tabFromPath = (path: string): Tab => {
   if (path.startsWith('/apps') || path.startsWith('/dash')) return 'apps';
   if (path.startsWith('/approvals')) return 'approvals';
   if (path.startsWith('/bots') || path.startsWith('/tasks') || path.startsWith('/agents')) return 'bots';
-  if (path.startsWith('/workflows') || path.startsWith('/procedures')) return 'workflows';
   if (path.startsWith('/contacts')) return 'contacts';
   // Connections and Admin live inside Settings; their old addresses still work.
   if (
@@ -168,9 +163,10 @@ export const App: React.FC = () => {
   // What Airo (the front desk) learned before sign-up, for office setup.
   const [onboardPrefill, setOnboardPrefill] = useState<{ businessType?: string; goals?: string } | undefined>();
   const [dialog, setDialog] = useState<Dialog>(null);
+  // Editing an office is a page in the main area, like setting one up.
+  const editingOffice = dialog?.kind === 'editOffice' ? dialog : null;
+  const pageOpen = isOnboardOpen || !!editingOffice;
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [isTeamOpen, setIsTeamOpen] = useState(false);
-  const [focusWorkflowId, setFocusWorkflowId] = useState<string | null>(null);
   // Desktop app: the AI tool chosen for this computer (null: none chosen,
   // undefined: not known yet / not the desktop app).
   const [localEngine, setLocalEngine] = useState<string | null | undefined>(undefined);
@@ -249,7 +245,6 @@ export const App: React.FC = () => {
   const [records, setRecords] = useState<Record<string, OfficeRecord[]>>({});
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
-  const [procedures, setProcedures] = useState<Procedure[]>([]);
   const [wallet, setWallet] = useState<WorkspaceWallet | null>(null);
 
   // Modal routes and browser Back/Forward. Tabs push history entries, so the
@@ -294,9 +289,9 @@ export const App: React.FC = () => {
   const [airoOpen, setAiroOpen] = useState(true);
   const showDesk = desk.enabled && (isGuest || (isTrial && airoOpen));
   // A form to open once the guest office exists (the page's first action).
-  const [startForm, setStartForm] = useState<'contact' | 'playbook' | null>(null);
+  const [startForm, setStartForm] = useState<'contact' | null>(null);
   // Set first: the page switches to the real one while the account is made.
-  const startHere = (form: 'contact' | 'playbook') => {
+  const startHere = (form: 'contact') => {
     setStartForm(form);
     void ensureAccount().then(({ ok }) => {
       if (!ok) setStartForm(null);
@@ -305,6 +300,7 @@ export const App: React.FC = () => {
   const selectRoom = (id: string) => {
     setActiveThreadId(id);
     setAiroOpen(false);
+    setDialog((d) => (d?.kind === 'editOffice' ? null : d));
   };
 
   // Right after sign-up, what the visitor told Airo sets up their first
@@ -425,8 +421,9 @@ export const App: React.FC = () => {
   };
 
   const handleTabChange = (tab: Tab) => {
-    // Going anywhere closes the office setup shown in the main area.
+    // Going anywhere closes the office setup or settings shown in the main area.
     setIsOnboardOpen(false);
+    setDialog((d) => (d?.kind === 'editOffice' ? null : d));
     setStartForm(null);
     setActiveTab(tab);
     const path =
@@ -494,22 +491,6 @@ export const App: React.FC = () => {
       setIsOnboardOpen(true);
     }
   };
-  /** A template, or someone's public playbook, copied into this person's
-   *  playbooks (a visitor gets a guest office first) and opened. */
-  const usePlaybook = async (what: { template: string } | { fork: string }) => {
-    if (isGuest && !(await ensureAccount(true)).ok) return;
-    const data = await postJson(
-      'template' in what
-        ? `/api/playbook-templates/${encodeURIComponent(what.template)}/use`
-        : `/procedures/${what.fork}/fork`,
-      { idempotency_key: newKey() }
-    );
-    await refreshProcedures();
-    const id: string | undefined = data?.id ?? data?.procedure?.id;
-    if (id) setFocusWorkflowId(id);
-    showOk(tr('Added to your playbooks. Make it yours, then run it.'));
-  };
-
   /** "Set it up" in Airo's chat: the guest office (made now if needed),
    *  set up with what the visitor chose there. Airo says how it went. */
   const setupFromChat = async (setup: DeskSetup): Promise<boolean> => {
@@ -586,14 +567,13 @@ export const App: React.FC = () => {
       }
     };
 
-    const [uData, wData, tData, aData, apData, agData, prData, tskData, ofData] = await Promise.all([
+    const [uData, wData, tData, aData, apData, agData, tskData, ofData] = await Promise.all([
       getJson('/api/me'),
       getJson('/api/office/wallet'),
       getJson('/threads', true),
       getJson(`/api/office/apps${officeQs()}`),
       getJson('/approvals', true),
       getJson('/agents', true),
-      getJson('/procedures', true),
       getJson('/tasks', true),
       getJson('/api/offices', true),
     ]);
@@ -645,7 +625,6 @@ export const App: React.FC = () => {
 
     if (apData) setApprovals(apData.approvals || []);
     if (agData) setAgents(agData.agents || []);
-    if (prData) setProcedures(prData.procedures || []);
 
     applyTasks(tskData);
   }, [fetchAppRecords]);
@@ -1078,30 +1057,6 @@ export const App: React.FC = () => {
     fetchAppRecords(activeAppSlug);
   };
 
-  const refreshProcedures = useCallback(async () => {
-    try {
-      const prRes = await fetch('/procedures', { headers: { Accept: 'application/json' } });
-      if (prRes.ok) {
-        const prData = await prRes.json();
-        setProcedures(prData.procedures || []);
-      }
-    } catch {}
-  }, []);
-
-  const handleEvolveProcedure = async (procedureId: string) => {
-    const res = await fetch(`/api/procedures/${procedureId}/evolve`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-    });
-    if (res.ok) {
-      const result = await res.json();
-      await refreshProcedures();
-      return result;
-    }
-    const err = await res.json().catch(() => null);
-    throw new Error(err?.error || 'Evolution failed. Please try again.');
-  };
-
   const officeOfThread = (id: string | null): Office | undefined => {
     const t = threads.find((x) => x.id === id);
     return t ? offices.find((o) => roomsOf(o, [t], offices).length > 0) : undefined;
@@ -1439,7 +1394,7 @@ export const App: React.FC = () => {
         .then(() => showOk('Forgotten.'))
         .catch((e) => showError(e instanceof Error ? e.message : 'That did not work.'));
     } else if (action.kind === 'open' && action.target) {
-      const tabs: Tab[] = ['chat', 'apps', 'approvals', 'bots', 'contacts', 'workflows'];
+      const tabs: Tab[] = ['chat', 'apps', 'approvals', 'bots', 'contacts'];
       const office = officeOfThread(activeThreadId) ?? offices.find((o) => o.primary);
       const botId = action.target.startsWith('bot:') ? action.target.slice(4) : null;
       if (action.target === 'office' && office) setDialog({ kind: 'editOffice', office });
@@ -1636,21 +1591,22 @@ export const App: React.FC = () => {
     <MobileNavContext.Provider value={openMobileNav}>
     <div
       className={`app-shell w-screen bg-transparent text-white flex flex-col overflow-hidden select-none p-3 md:p-4 box-border ${
-        inDesktopApp ? '!pt-0' : ''
+        inDesktopApp ? '!pt-0' : 'md:!pt-0'
       }`}
     >
-      {/* The desktop window has no system title bar; this is its own. */}
-      {inDesktopApp && (
-        <div className="-mx-3 md:-mx-4 mb-1">
-          <DesktopTitleBar
-            approvalsCount={isGuest ? 0 : pendingApprovalsCount}
-            approvalsActive={activeTab === 'approvals'}
-            onOpenApprovals={isGuest ? undefined : () => handleTabChange('approvals')}
-            sidebarCollapsed={sidebarRail}
-            onToggleSidebar={toggleSidebarRail}
-          />
-        </div>
-      )}
+      {/* The bar across the top, the same in a browser and the desktop app
+          (where it is also the window's title bar). Phones use the dock. */}
+      <div className={`-mx-3 md:-mx-4 mb-1 ${inDesktopApp ? '' : 'hidden md:block'}`}>
+        <TopBar
+          approvalsCount={isGuest ? 0 : pendingApprovalsCount}
+          approvalsActive={activeTab === 'approvals'}
+          onOpenApprovals={isGuest ? undefined : () => handleTabChange('approvals')}
+          sidebarCollapsed={sidebarRail}
+          onToggleSidebar={toggleSidebarRail}
+          onNewOffice={() => openOfficeSetup({ mode: 'new' })}
+          onOpenSearch={() => setIsSearchOpen(true)}
+        />
+      </div>
       {/* A guest account: what signing up keeps, one tap away. */}
       {isTrial && <GuestBanner until={userProfile?.guest_until} onCreate={() => openAuth('start')} />}
 
@@ -1693,7 +1649,6 @@ export const App: React.FC = () => {
             <Sidebar
               {...sidebarProps}
               rail={sidebarRail}
-              onToggleRail={toggleSidebarRail}
               onSelectThread={selectRoom}
               onOpenOffice={openOffice}
               onNewOffice={() => openOfficeSetup({ mode: 'new' })}
@@ -1729,8 +1684,49 @@ export const App: React.FC = () => {
           </div>
         )}
 
+        {editingOffice && !isOnboardOpen && (
+          <div className={`col-span-12 h-full min-h-0 overflow-hidden ${wideSpan}`}>
+            <div className="glass-panel h-full min-h-0 overflow-hidden flex flex-col">
+              <Suspense fallback={null}>
+          <EditOfficeDialog
+            officeId={editingOffice.office.id}
+            agents={agents.filter((a) =>
+              roomsOf(editingOffice.office, threads, offices).some((t) => t.agent_ids?.includes(a.id))
+            )}
+            startTab={editingOffice.tab}
+            initial={{
+              name: editingOffice.office.name,
+              business_type: editingOffice.office.business_type ?? '',
+              website: editingOffice.office.website ?? '',
+              focus: editingOffice.office.focus ?? '',
+              goal: editingOffice.office.goal ?? '',
+              about: editingOffice.office.about ?? '',
+              language: editingOffice.office.language ?? '',
+              daily_plan: editingOffice.office.daily_plan !== false,
+              monthly_cap: editingOffice.office.monthly_cap_credits ? String(editingOffice.office.monthly_cap_credits) : '',
+            }}
+            spend={
+              userProfile?.local_mode
+                ? null
+                : { spent: editingOffice.office.month_spent_credits ?? 0, reached: !!editingOffice.office.cap_reached }
+            }
+            role={editingOffice.office.role}
+            hideTeam={!!userProfile?.local_mode}
+            onLeft={() => {
+              showOk(tr('You left {office}.', { office: editingOffice.office.name }));
+              setDialog(null);
+              void fetchInitialData();
+            }}
+            onSubmit={(values) => editOffice(editingOffice.office, values)}
+            onClose={() => setDialog(null)}
+          />
+              </Suspense>
+            </div>
+          </div>
+        )}
+
         {/* Center / Main Column: the chat and the apps, which can trade places */}
-        {!isOnboardOpen && activeTab === 'chat' && (
+        {!pageOpen && activeTab === 'chat' && (
           <ChatAppsSplit
             className={`col-span-12 ${wideSpan}`}
             chat={
@@ -1773,7 +1769,7 @@ export const App: React.FC = () => {
                         }
                   }
                   onOpenSpend={() => activeOffice && setDialog({ kind: 'editOffice', office: activeOffice })}
-                  onOpenTeam={() => setIsTeamOpen(true)}
+                  onOpenTeam={() => handleTabChange('bots')}
                   isGuest={isGuest}
                   onOpenOnboard={openOnboard}
                   onOpenAuth={openAuth}
@@ -1815,7 +1811,7 @@ export const App: React.FC = () => {
         )}
 
         {/* Full-Width Tab Views (col-span-9 on desktop alongside sidebar) */}
-        {!isOnboardOpen && activeTab === 'apps' && (
+        {!pageOpen && activeTab === 'apps' && (
           <div className={`col-span-12 h-full min-h-0 overflow-hidden ${wideSpan}`}>
             <div className="glass-panel h-full min-h-0 overflow-hidden flex flex-col">
               <Suspense fallback={null}>
@@ -1846,7 +1842,7 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        {!isOnboardOpen && activeTab === 'approvals' && (
+        {!pageOpen && activeTab === 'approvals' && (
           <div className={`col-span-12 h-full min-h-0 overflow-hidden ${wideSpan}`}>
             <div className="glass-panel h-full min-h-0 overflow-hidden flex flex-col">
               <Suspense fallback={null}>
@@ -1865,7 +1861,7 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        {!isOnboardOpen && activeTab === 'bots' && (
+        {!pageOpen && activeTab === 'bots' && (
           <div className={`col-span-12 h-full min-h-0 overflow-hidden ${wideSpan}`}>
             <div className="glass-panel h-full min-h-0 overflow-hidden flex flex-col">
               <Suspense fallback={null}>
@@ -1900,7 +1896,7 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        {!isOnboardOpen && activeTab === 'contacts' && (
+        {!pageOpen && activeTab === 'contacts' && (
           <div className={`col-span-12 h-full min-h-0 overflow-hidden ${wideSpan}`}>
             <div className="glass-panel h-full min-h-0 overflow-hidden flex flex-col">
               <Suspense fallback={null}>
@@ -1918,32 +1914,7 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        {!isOnboardOpen && activeTab === 'workflows' && (
-          <div className={`col-span-12 h-full min-h-0 overflow-hidden ${wideSpan}`}>
-            <div className="glass-panel h-full min-h-0 overflow-hidden flex flex-col">
-              <Suspense fallback={null}>
-                <WorkflowsView
-                  procedures={procedures}
-                  focusId={focusWorkflowId}
-                  currentUserId={userProfile?.id}
-                  key={isGuest ? 'visitor' : 'member'}
-                  startCreating={startForm === 'playbook'}
-                  isGuest={isGuest}
-                  onRequireAuth={() => startHere('playbook')}
-                  needsAccount={isTrial}
-                  onCreateAccount={() => openAuth('start')}
-                  onUse={usePlaybook}
-                  onEvolveProcedure={handleEvolveProcedure}
-                  onProceduresChanged={refreshProcedures}
-                  onOpenOnboard={openOnboard}
-                  bottomDock={dockElement}
-                />
-              </Suspense>
-            </div>
-          </div>
-        )}
-
-        {!isOnboardOpen && activeTab === 'settings' && (
+        {!pageOpen && activeTab === 'settings' && (
           <div className={`col-span-12 h-full min-h-0 overflow-hidden ${wideSpan}`}>
             <div className="glass-panel h-full min-h-0 overflow-hidden flex flex-col">
               <Suspense fallback={null}>
@@ -2046,32 +2017,6 @@ export const App: React.FC = () => {
         </Suspense>
       )}
 
-      {/* SaaS Elimination Master Architect Onboarding Modal */}
-
-      {isTeamOpen && (
-        <Suspense fallback={null}>
-          <TeamModal
-            open={isTeamOpen}
-            officeName={activeOffice?.name ?? 'Office'}
-            bots={roomBots}
-            localEngine={localEngine}
-            onClose={() => setIsTeamOpen(false)}
-            onOpenBot={(agent) => {
-              setIsTeamOpen(false);
-              openBot(agent);
-            }}
-            onNewBot={
-              activeOffice
-                ? () => {
-                    setIsTeamOpen(false);
-                    openNewBot(activeOffice);
-                  }
-                : undefined
-            }
-          />
-        </Suspense>
-      )}
-
       {isSearchOpen && (
         <Suspense fallback={null}>
           <SearchPalette
@@ -2081,7 +2026,6 @@ export const App: React.FC = () => {
             threads={threads}
             agents={agents}
             apps={apps}
-            procedures={procedures}
             localEngine={localEngine}
             officeOf={(t) => officeOfThread(t.id)}
             onOpenOffice={openOffice}
@@ -2091,10 +2035,6 @@ export const App: React.FC = () => {
             }}
             onOpenBot={(a) => (isGuest ? setIsAuthModalOpen(true) : openBot(a))}
             onOpenApp={(slug) => handleSelectApp(slug, true)}
-            onOpenWorkflow={(id) => {
-              setFocusWorkflowId(id);
-              handleTabChange('workflows');
-            }}
             onOpenTab={handleTabChange}
             onOpenSettings={openSettings}
             onOpenDevices={() => setIsConnectModalOpen(true)}
@@ -2149,42 +2089,6 @@ export const App: React.FC = () => {
           onConfirm={() => deleteRoom(dialog.thread)}
           onClose={() => setDialog(null)}
         />
-      )}
-      {dialog?.kind === 'editOffice' && (
-        <Suspense fallback={null}>
-          <EditOfficeDialog
-            officeId={dialog.office.id}
-            agents={agents.filter((a) =>
-              roomsOf(dialog.office, threads, offices).some((t) => t.agent_ids?.includes(a.id))
-            )}
-            startTab={dialog.tab}
-            initial={{
-              name: dialog.office.name,
-              business_type: dialog.office.business_type ?? '',
-              website: dialog.office.website ?? '',
-              focus: dialog.office.focus ?? '',
-              goal: dialog.office.goal ?? '',
-              about: dialog.office.about ?? '',
-              language: dialog.office.language ?? '',
-              daily_plan: dialog.office.daily_plan !== false,
-              monthly_cap: dialog.office.monthly_cap_credits ? String(dialog.office.monthly_cap_credits) : '',
-            }}
-            spend={
-              userProfile?.local_mode
-                ? null
-                : { spent: dialog.office.month_spent_credits ?? 0, reached: !!dialog.office.cap_reached }
-            }
-            role={dialog.office.role}
-            hideTeam={!!userProfile?.local_mode}
-            onLeft={() => {
-              showOk(tr('You left {office}.', { office: dialog.office.name }));
-              setDialog(null);
-              void fetchInitialData();
-            }}
-            onSubmit={(values) => editOffice(dialog.office, values)}
-            onClose={() => setDialog(null)}
-          />
-        </Suspense>
       )}
       {dialog?.kind === 'renameBot' && (
         <NameDialog

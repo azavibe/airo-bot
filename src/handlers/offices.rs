@@ -5,7 +5,7 @@
 //! (threads) belong to one office through `threads.workspace_id`; a room
 //! made before offices existed (no `workspace_id`) belongs to the primary.
 //!
-//! Credits, apps and workflows stay with the account's primary office, so a
+//! Credits and apps stay with the account's primary office, so a
 //! new office never brings a second wallet of free credits.
 //! TODO(air): per-office apps and dashboards; today they are account-wide,
 //! which is simpler but shows the same Dashboard in every office.
@@ -273,7 +273,6 @@ pub async fn create_office(
     let _ = record_audit(
         &state.pool,
         Some(id),
-        None,
         None,
         None,
         "user",
@@ -603,7 +602,6 @@ pub async fn delete_office(
     let _ = record_audit(
         &state.pool,
         Some(ws.id),
-        None,
         None,
         None,
         "user",

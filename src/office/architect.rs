@@ -541,9 +541,8 @@ fn blueprints(saas: &[String], default_when_empty: bool) -> Vec<AppBlueprint> {
 /// POST /api/office/onboard
 ///
 /// Provisions the caller's primary workspace as a virtual office. Safe to
-/// repeat: the wallet is created once and never re-granted, channels and
-/// seed workflows are created once, and only apps not yet present are
-/// added. Runs in one transaction.
+/// repeat: the wallet is created once and never re-granted, channels are
+/// created once, and only apps not yet present are added. Runs in one transaction.
 pub async fn onboard_workspace(
     State(state): State<AppState>,
     caller: Caller,
@@ -572,8 +571,7 @@ pub async fn onboard_workspace(
             Some(chosen)
         }
     };
-    // Choosing areas is enough to set up an office; the business type only
-    // flavours the starter workflows.
+    // Choosing areas is enough to set up an office.
     let business_type = match payload.business_type.trim() {
         "" if teams.is_some() => "Small business",
         other => other,
@@ -651,15 +649,13 @@ pub async fn onboard_workspace(
     .execute(&mut *tx)
     .await?;
 
-    // First setup of this office: no starter workflows yet.
-    let first_time: bool = sqlx::query_scalar(
-        "SELECT NOT EXISTS(
-             SELECT 1 FROM procedures WHERE workspace_id = $1 AND deleted_at IS NULL
-         )",
-    )
-    .bind(office_id)
-    .fetch_one(&mut *tx)
-    .await?;
+    // First setup of this office: its team has never planned a day (the
+    // kickoff below is its first plan).
+    let first_time: bool =
+        sqlx::query_scalar("SELECT last_plan_at IS NULL FROM workspaces WHERE id = $1 FOR UPDATE")
+            .bind(office_id)
+            .fetch_one(&mut *tx)
+            .await?;
 
     // The office's group chat is made below; these are the one-to-one rooms.
     let mut channel_names: Vec<&str> = Vec::new();
@@ -735,17 +731,6 @@ pub async fn onboard_workspace(
         apps_created.push(app.label.to_string());
     }
 
-    if first_time {
-        seed_procedures(
-            &mut tx,
-            user_id,
-            workspace.id,
-            business_type,
-            &payload.goals,
-        )
-        .await?;
-    }
-
     let credit_balance: i64 =
         sqlx::query_scalar("SELECT credit_balance FROM workspace_wallets WHERE workspace_id = $1")
             .bind(workspace.id)
@@ -784,105 +769,6 @@ pub async fn onboard_workspace(
         credit_balance,
         status: "active".to_string(),
     }))
-}
-
-async fn seed_procedures(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    user_id: Uuid,
-    workspace_id: Uuid,
-    business_type: &str,
-    goals: &str,
-) -> Result<(), AppError> {
-    let suffix = || Uuid::new_v4().simple().to_string()[..6].to_string();
-    let goals_line = match goals.trim() {
-        "" => format!("2. Check the lead fits what {business_type} sells and who it serves.\n"),
-        g => format!("2. Verify qualification against {business_type} business goals: {g}.\n"),
-    };
-    let proc_body = format!(
-        "1. Ingest contact name, phone, and company from incoming record.\n\
-         {goals_line}\
-         3. Generate tailored outreach script emphasizing ROI.\n\
-         4. Require human sign-off before sending outbound communication."
-    );
-    let proc_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO procedures (
-            user_id, workspace_id, slug, title, summary, body, check_description,
-            visibility, kind, current_version, run_count, success_count
-         )
-         VALUES ($1, $2, $3, $4, $5, $6, 'Strict ICP conformance and verified phone number', 'private', 'procedure', 1, 0, 0)
-         RETURNING id",
-    )
-    .bind(user_id)
-    .bind(workspace_id)
-    .bind(format!("lead-qualifier-{}", suffix()))
-    .bind(format!("{business_type} Lead Outreach & ICP Classifier"))
-    .bind(format!("Autonomous lead qualification and personalized pitch for {business_type}"))
-    .bind(&proc_body)
-    .fetch_one(&mut **tx)
-    .await?;
-
-    let wf_body = "Multi-stage autonomous pipeline from lead capture to invoice dispatch";
-    let wf_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO procedures (
-            user_id, workspace_id, slug, title, summary, body, check_description,
-            visibility, kind, current_version, run_count, success_count
-         )
-         VALUES ($1, $2, $3, $4, $5, $6, 'All stages verified', 'private', 'workflow', 1, 0, 0)
-         RETURNING id",
-    )
-    .bind(user_id)
-    .bind(workspace_id)
-    .bind(format!("pipeline-workflow-{}", suffix()))
-    .bind(format!("{business_type} End-to-End Pipeline Workflow"))
-    .bind(format!(
-        "End-to-end multi-agent pipeline for {business_type}"
-    ))
-    .bind(wf_body)
-    .fetch_one(&mut **tx)
-    .await?;
-
-    // Runs reference (procedure_id, version), so version 1 must exist.
-    for (id, body) in [(proc_id, proc_body.as_str()), (wf_id, wf_body)] {
-        sqlx::query(
-            "INSERT INTO procedure_versions (procedure_id, version, body, changelog)
-             VALUES ($1, 1, $2, 'Created by onboarding')",
-        )
-        .bind(id)
-        .bind(body)
-        .execute(&mut **tx)
-        .await?;
-    }
-
-    let steps = [
-        (
-            1,
-            "Capture & Triage Lead",
-            "Parse inbound lead details and insert into CRM Kanban",
-        ),
-        (
-            2,
-            "Generate Customized Proposal",
-            "Synthesize value proposition tailored to lead needs",
-        ),
-        (
-            3,
-            "Human Approval Gate",
-            "Pause and wait for founder review in Approvals Inbox",
-        ),
-    ];
-    for (order, title, instructions) in steps {
-        sqlx::query(
-            "INSERT INTO workflow_steps (procedure_id, version, step_order, title, instructions)
-             VALUES ($1, 1, $2, $3, $4)",
-        )
-        .bind(wf_id)
-        .bind(order)
-        .bind(title)
-        .bind(instructions)
-        .execute(&mut **tx)
-        .await?;
-    }
-    Ok(())
 }
 
 // ---------- Apps ----------

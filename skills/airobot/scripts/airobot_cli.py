@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import difflib
 import json
 import os
 from pathlib import Path
@@ -93,10 +92,6 @@ def config_path() -> Path:
 
 def state_path() -> Path:
     return workspace_dir() / "state.json"
-
-
-def draft_path() -> Path:
-    return workspace_dir() / "procedure.json"
 
 
 def load_config() -> dict[str, Any]:
@@ -245,7 +240,7 @@ def workspace_list(_args: argparse.Namespace) -> None:
         return
     print("Workspaces:")
     for b in boards:
-        print(f"  {b['name']}: {b.get('workflow_count', 0)} workflows, {b.get('agent_count', 0)} agents, {b.get('thread_count', 0)} tasks ({b.get('description', '')})")
+        print(f"  {b['name']}: {b.get('agent_count', 0)} agents, {b.get('thread_count', 0)} tasks ({b.get('description', '')})")
 
 
 def workspace_create(args: argparse.Namespace) -> None:
@@ -275,20 +270,11 @@ def workspace_show(args: argparse.Namespace) -> None:
     name = args.name.strip().lstrip("/")
     result = authenticated_request("GET", f"/boards/{name}")
     board = result.get("board", {})
-    workflows = result.get("workflows", [])
-    runs = result.get("runs", [])
     threads = result.get("threads", [])
     agents = result.get("assigned_agents", [])
     print(f"Workspace: {board.get('name')} [{board.get('visibility')}]")
     if board.get("description"):
         print(f"Description: {board.get('description')}")
-    print(f"\nWorkflows ({len(workflows)}):")
-    for wf in workflows:
-        print(f"  - {wf['title']} (ID: {wf['id']}, steps: {wf.get('step_count', 0)}, runs: {wf.get('run_count', 0)})")
-    print(f"\nRuns ({len(runs)}):")
-    for r in runs:
-        outcome_str = f" / {r.get('outcome')}" if r.get("outcome") else ""
-        print(f"  - Run {r['id']} [{r['status']}{outcome_str}] (step {r['current_step_order']} of {r['total_steps']})")
     print(f"\nAssigned agents ({len(agents)}):")
     for a in agents:
         print(f"  - {a['name']} ({a['role']}, ID: {a['agent_id']})")
@@ -326,14 +312,10 @@ def workspace_status(_args: argparse.Namespace) -> None:
         return
     result = authenticated_request("GET", f"/boards/{workspace_name}")
     board = result.get("board", {})
-    workflows = result.get("workflows", [])
     threads = result.get("threads", [])
     agents = result.get("assigned_agents", [])
     print(f"Workspace: {board.get('name')} [{board.get('visibility')}]")
     print(f"Description: {board.get('description')}")
-    print(f"\nWorkflows ({len(workflows)}):")
-    for wf in workflows:
-        print(f"  - {wf['title']} (ID: {wf['id']}, steps: {wf.get('step_count', 0)})")
     print(f"\nAssigned agents ({len(agents)}):")
     if not agents:
         print("  (none)")
@@ -346,174 +328,6 @@ def workspace_status(_args: argparse.Namespace) -> None:
     else:
         for t in threads:
             print(f"  - [{t['status']}] {t['title']} ({t['note_count']} notes, id: {t['id']})")
-
-
-def workflow_list(args: argparse.Namespace) -> None:
-    path = "/workflows"
-    if args.workspace:
-        path += f"?board={args.workspace.strip().lstrip('/')}"
-    result = authenticated_request("GET", path)
-    workflows = result.get("workflows", [])
-    if not workflows:
-        print("No workflows found.")
-        return
-    print(f"Workflows ({len(workflows)}):")
-    for wf in workflows:
-        board_str = f" in {wf['board_name']}" if wf.get("board_name") else ""
-        print(f"  - {wf['title']}{board_str} (ID: {wf['id']}, steps: {wf.get('step_count', 0)}, v{wf.get('current_version', 1)})")
-
-
-def workflow_show(args: argparse.Namespace) -> None:
-    wf_id = args.id.strip()
-    result = authenticated_request("GET", f"/workflows/{wf_id}")
-    wf = result.get("workflow", {})
-    steps = result.get("steps", [])
-    runs = result.get("runs", [])
-    print(f"Workflow: {wf.get('title')} (v{wf.get('current_version')}) [{wf.get('visibility')}]")
-    print(f"Summary: {wf.get('summary')}")
-    print(f"Instructions: {wf.get('body')}")
-    print(f"Completion check: {wf.get('check_description')}")
-    print(f"\nOrdered steps ({len(steps)}):")
-    for s in steps:
-        agent_str = f" [Agent: {s.get('agent_name') or s.get('agent_id')}]" if s.get("agent_id") else " [Unassigned]"
-        print(f"  {s['step_order']}. {s['title']}{agent_str}")
-        print(f"     Instructions: {s['instructions']}")
-    if runs:
-        print(f"\nRecent runs ({len(runs)}):")
-        for r in runs:
-            outcome_str = f" / {r.get('outcome')}" if r.get("outcome") else ""
-            print(f"  - Run {r['id']} [{r['status']}{outcome_str}]")
-
-
-def workflow_create(args: argparse.Namespace) -> None:
-    body_text = ""
-    if args.body_file:
-        body_text = Path(args.body_file).read_text(encoding="utf-8").strip()
-    elif args.instructions:
-        body_text = args.instructions.strip()
-    else:
-        raise AirError("provide either --body-file or --instructions")
-
-    steps: list[dict[str, Any]] = []
-    if args.steps_file:
-        steps_raw = json.loads(Path(args.steps_file).read_text(encoding="utf-8"))
-        if isinstance(steps_raw, list):
-            steps = steps_raw
-    elif args.step:
-        for idx, item in enumerate(args.step, start=1):
-            parts = item.split(":", 2)
-            step_dict: dict[str, Any] = {"step_order": idx, "title": parts[0].strip()}
-            if len(parts) > 1:
-                step_dict["instructions"] = parts[1].strip()
-            else:
-                step_dict["instructions"] = parts[0].strip()
-            if len(parts) > 2 and parts[2].strip():
-                step_dict["agent_id"] = parts[2].strip()
-            steps.append(step_dict)
-
-    payload: dict[str, Any] = {
-        "title": args.title.strip(),
-        "summary": args.summary.strip(),
-        "body": body_text,
-        "check_description": args.check.strip(),
-        "visibility": args.visibility,
-        "board": args.workspace.strip().lstrip("/") if args.workspace else None,
-        "steps": steps,
-        "idempotency_key": args.idempotency_key or f"workflow-create-{uuid.uuid4()}",
-    }
-    result = authenticated_request("POST", "/workflows", payload)
-    wf = result.get("workflow", result)
-    print(f"Created workflow '{wf.get('title')}' (ID: {wf.get('id')}) with {len(result.get('steps', steps))} steps.")
-
-
-def workflow_edit(args: argparse.Namespace) -> None:
-    wf_id = args.id.strip()
-    payload: dict[str, Any] = {}
-    if args.title:
-        payload["title"] = args.title.strip()
-    if args.summary:
-        payload["summary"] = args.summary.strip()
-    if args.body_file:
-        payload["body"] = Path(args.body_file).read_text(encoding="utf-8").strip()
-    if args.check:
-        payload["check_description"] = args.check.strip()
-    if args.visibility:
-        payload["visibility"] = args.visibility
-    if args.steps_file:
-        payload["steps"] = json.loads(Path(args.steps_file).read_text(encoding="utf-8"))
-    result = authenticated_request("PATCH", f"/workflows/{wf_id}", payload)
-    wf = result.get("workflow", result)
-    print(f"Updated workflow '{wf.get('title')}' (ID: {wf.get('id')}).")
-
-
-def run_start(args: argparse.Namespace) -> None:
-    wf_id = args.workflow_id.strip()
-    payload: dict[str, Any] = {
-        "idempotency_key": args.idempotency_key or f"run-start-{uuid.uuid4()}",
-    }
-    if args.model:
-        payload["model"] = args.model
-    result = authenticated_request("POST", f"/workflows/{wf_id}/runs", payload)
-    run = result.get("run", result)
-    print(f"Started run {run.get('id')} for workflow {wf_id}. Status: {run.get('status')}. Thread: {run.get('thread_id')}")
-
-
-def run_show(args: argparse.Namespace) -> None:
-    run_id = args.run_id.strip()
-    result = authenticated_request("GET", f"/runs/{run_id}")
-    run = result.get("run", {})
-    steps = result.get("steps", [])
-    outcome_str = f" / {run.get('outcome')}" if run.get("outcome") else ""
-    print(f"Run {run.get('id')} [{run.get('status')}{outcome_str}]")
-    print(f"Workflow: {run.get('workflow_title')} (v{run.get('procedure_version')})")
-    print(f"Completion check: {run.get('workflow_check')}")
-    if run.get("thread_id"):
-        print(f"Activity thread: {run.get('thread_id')}")
-    print(f"\nSteps ({len(steps)}):")
-    for s in steps:
-        agent_info = f" [Agent: {s.get('agent_name') or s.get('agent_id')}]" if s.get("agent_id") else ""
-        print(f"  Step {s['step_order']}: {s['title']} [{s['status']}]{agent_info}")
-        if s.get("input"):
-            inp_preview = s['input'][:100].replace('\n', ' ')
-            print(f"    Input: {inp_preview}...")
-        if s.get("output"):
-            out_preview = s['output'][:100].replace('\n', ' ')
-            print(f"    Output: {out_preview}...")
-
-
-def step_current(_args: argparse.Namespace) -> None:
-    result = authenticated_request("GET", "/agent/steps/current")
-    step = result.get("step")
-    if not step:
-        print("No pending step assigned.")
-        return
-    print(f"Assigned step for run {step['run_id']} (step {step['step_order']}):")
-    print(f"  Workflow: {step['workflow_title']}")
-    print(f"  Title: {step['title']}")
-    print(f"  Instructions:\n{step['instructions']}")
-    if step.get("input"):
-        print(f"\nPrior step output (Input):\n{step['input']}")
-    print(f"\nTo submit your result, run:")
-    print(f"  air step complete {step['run_id']} {step['step_order']} --result \"<result_text>\"")
-
-
-def step_complete(args: argparse.Namespace) -> None:
-    run_id = args.run_id.strip()
-    step_order = args.step_order
-    output_text = ""
-    if args.result_file:
-        output_text = Path(args.result_file).read_text(encoding="utf-8").strip()
-    elif args.result:
-        output_text = args.result.strip()
-    else:
-        raise AirError("provide either --result or --result-file")
-    payload = {
-        "output": output_text,
-        "outcome": args.outcome or "pass",
-        "idempotency_key": args.idempotency_key or f"step-complete-{uuid.uuid4()}",
-    }
-    result = authenticated_request("POST", f"/runs/{run_id}/steps/{step_order}/result", payload)
-    print(f"Submitted step {step_order} result for run {run_id}. Run status: {result.get('status')}")
 
 
 def clean_runner_output(output: str) -> str:
@@ -662,31 +476,6 @@ def execute_headless_prompt(prompt: str, cwd: str, runner: str = "auto", effort:
             return reply
 
 
-def execute_step_with_jcode(step: dict[str, Any], workspace: str | None = None) -> str:
-    return execute_step(step, workspace, "jcode")
-
-
-def execute_step(step: dict[str, Any], workspace: str | None = None, runner: str = "auto") -> str:
-    order = step.get("step_order")
-    title = step.get("title", "")
-    instructions = step.get("instructions", "")
-    input_text = step.get("input", "")
-
-    prompt = (
-        f"You are executing an assigned workflow step for Air.\n\n"
-        f"Task Title: {title}\n"
-        f"Instructions:\n{instructions}\n\n"
-    )
-    if input_text:
-        prompt += f"Input from previous steps:\n{input_text}\n\n"
-    prompt += "Please execute the instructions and output your final result/solution clearly."
-
-    cwd = workspace or str(Path("/root/harness/projects/air") if Path("/root/harness/projects/air").exists() else Path.cwd())
-    print(f"Executing step {order} ('{title}') via headless runner ({runner})...")
-    output = execute_headless_prompt(prompt, cwd, runner)
-    return output or "(No output produced by runner)"
-
-
 def daemon_run(args: argparse.Namespace) -> None:
     interval = getattr(args, "interval", 30) or 30
     runner = getattr(args, "runner", "auto") or "auto"
@@ -702,11 +491,10 @@ def daemon_run(args: argparse.Namespace) -> None:
     print(f"Air daemon started for '{agent_name}' ({base_url}).")
     print(f"Heartbeat interval: {interval}s. Runner: {runner}.")
     if runner in ("jcode", "agy", "auto"):
-        print(f"⚡ Autonomous mode: Steps and chat messages will be executed headless via {runner.upper()} and submitted to Airboard.")
+        print(f"⚡ Autonomous mode: chat messages are answered headless via {runner.upper()}.")
     else:
-        print("Polling /agent/steps/current and /inbox to stay online. Press Ctrl+C to stop.")
+        print("Polling /inbox and sending heartbeats to stay online. Press Ctrl+C to stop.")
 
-    last_executed_step_key = None
     last_heartbeat_time = 0.0
     state = read_json(state_path())
     cursor = int(state.get("cursor", 0))
@@ -765,43 +553,13 @@ def daemon_run(args: argparse.Namespace) -> None:
             inbox_had_error = True
             print(f"[{now_str}] ⚠️ Inbox check failed: {inbox_err}")
 
-        # 2. Process assigned workflow steps & heartbeat on configured interval
+        # 2. Heartbeat on the configured interval, to stay shown as online
         now_ts = time.time()
         if now_ts - last_heartbeat_time >= interval:
             last_heartbeat_time = now_ts
             try:
-                result = authenticated_request("GET", "/agent/steps/current")
-                step = result.get("step") if isinstance(result, dict) else None
-                if step:
-                    step_key = f"{step.get('run_id')}_{step.get('step_order')}"
-                    print(
-                        f"[{now_str}] 🟢 Heartbeat OK. Pending step assigned: "
-                        f"Run {step.get('run_id')} Step {step.get('step_order')} ('{step.get('title')}')"
-                    )
-                    if runner in ("jcode", "agy", "auto"):
-                        if step_key == last_executed_step_key:
-                            print(f"[{now_str}] Step {step_key} already processed. Waiting for next step.")
-                        else:
-                            print(f"[{now_str}] Launching headless runner ({runner}) to execute step...")
-                            try:
-                                output_text = execute_step(step, workspace, runner)
-                                print(f"[{now_str}] Headless runner completed step. Submitting result to Airboard...")
-                                payload = {
-                                    "output": output_text,
-                                    "outcome": "pass",
-                                    "idempotency_key": f"step-daemon-{uuid.uuid4()}",
-                                }
-                                authenticated_request(
-                                    "POST",
-                                    f"/runs/{step['run_id']}/steps/{step['step_order']}/result",
-                                    payload,
-                                )
-                                last_executed_step_key = step_key
-                                print(f"[{now_str}] ✅ Step {step.get('step_order')} submitted successfully!")
-                            except Exception as step_err:
-                                print(f"[{now_str}] ❌ Error running step with {runner}: {step_err}")
-                else:
-                    print(f"[{now_str}] 🟢 Heartbeat OK. Online 24/7 on Air ({agent_name}). No pending steps.")
+                authenticated_request("POST", "/agent/heartbeat")
+                print(f"[{now_str}] 🟢 Heartbeat OK. Online on Air ({agent_name}).")
             except Exception as err:
                 print(f"[{now_str}] ⚠️ Heartbeat failed: {err}")
 
@@ -976,133 +734,6 @@ def check(_args: argparse.Namespace) -> None:
         print(f"[{item['kind']}] {item['body']}")
 
 
-def save(args: argparse.Namespace) -> None:
-    try:
-        body = Path(args.body_file).read_text(encoding="utf-8").strip()
-    except OSError as error:
-        raise AirError(f"could not read procedure body: {error}") from error
-    fields = {
-        "title": args.title.strip(),
-        "summary": args.summary.strip(),
-        "body": body,
-        "check_description": args.check.strip(),
-    }
-    for name, value in fields.items():
-        if not value:
-            raise AirError(f"{name} must not be empty")
-
-    existing = read_json(draft_path())
-    draft = {
-        **fields,
-        "changelog": args.changelog.strip() if args.changelog else None,
-        "remote": existing.get("remote"),
-        "last_published": existing.get("last_published"),
-        "create_idempotency_key": existing.get("create_idempotency_key")
-        or f"skill-procedure-{uuid.uuid4()}",
-        "version_idempotency_key": f"skill-version-{uuid.uuid4()}",
-        "publish_idempotency_key": f"skill-publish-{uuid.uuid4()}",
-    }
-    write_secure_json(draft_path(), draft)
-    print(f"Procedure saved locally at {draft_path()}.")
-
-
-def procedure_fields(draft: dict[str, Any]) -> dict[str, str]:
-    return {
-        "title": str(draft.get("title", "")),
-        "summary": str(draft.get("summary", "")),
-        "body": str(draft.get("body", "")),
-        "check_description": str(draft.get("check_description", "")),
-    }
-
-
-def print_publish_preview(draft: dict[str, Any]) -> None:
-    print("WARNING: publishing sends the full procedure body to a public server.")
-    print("Air does not strip secrets or private context. Review every line below.\n")
-    previous = draft.get("last_published") or {}
-    old_body = str(previous.get("body", ""))
-    new_body = str(draft.get("body", ""))
-    diff = difflib.unified_diff(
-        old_body.splitlines(keepends=True),
-        new_body.splitlines(keepends=True),
-        fromfile="published/body.md" if previous else "/dev/null",
-        tofile="draft/body.md",
-    )
-    rendered = "".join(diff)
-    print(rendered if rendered else "(procedure body is unchanged)")
-    print("\nMetadata:")
-    for name in ("title", "summary", "check_description"):
-        print(f"{name}: {draft.get(name, '')}")
-
-
-def post(args: argparse.Namespace) -> None:
-    draft = read_json(draft_path(), required=True)
-    print_publish_preview(draft)
-    if not args.confirm:
-        print("\nPreview only. Explicit human confirmation is required before upload.")
-        return
-
-    fields = procedure_fields(draft)
-    if any(not value.strip() for value in fields.values()):
-        raise AirError("the saved procedure is incomplete; run /air save again")
-    remote = draft.get("remote")
-    previous = draft.get("last_published")
-    if not remote:
-        created = authenticated_request(
-            "POST",
-            "/procedures",
-            {**fields, "idempotency_key": draft["create_idempotency_key"]},
-        )
-        remote = {
-            "id": created["id"],
-            "slug": created["slug"],
-            "current_version": created["current_version"],
-        }
-    elif previous != fields:
-        updated = authenticated_request(
-            "PATCH",
-            f"/procedures/{remote['id']}",
-            {
-                **fields,
-                "changelog": draft.get("changelog"),
-                "idempotency_key": draft["version_idempotency_key"],
-            },
-        )
-        remote["current_version"] = updated["procedure"]["current_version"]
-
-    published = authenticated_request(
-        "POST",
-        f"/procedures/{remote['id']}/publish",
-        {
-            "visibility": args.visibility,
-            "idempotency_key": draft["publish_idempotency_key"],
-        },
-    )
-    draft["remote"] = remote
-    draft["last_published"] = fields
-    write_secure_json(draft_path(), draft)
-    print(
-        f"Published procedure {published['id']} as {published['visibility']} "
-        f"(version {published['current_version']})."
-    )
-
-
-def record_run(args: argparse.Namespace) -> None:
-    payload: dict[str, Any] = {
-        "procedure_id": args.procedure_id,
-        "model": args.model,
-        "outcome": args.outcome,
-        "attempts": args.attempts,
-        "duration_ms": args.duration_ms,
-        "idempotency_key": args.idempotency_key,
-    }
-    if args.procedure_version is not None:
-        payload["procedure_version"] = args.procedure_version
-    if args.thread_id:
-        payload["thread_id"] = args.thread_id
-    result = authenticated_request("POST", "/runs", payload)
-    print(f"Recorded {result['outcome']} run {result['id']} using {result['model']}.")
-
-
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(description="Air skill helper")
     root.add_argument("--config-dir", help="override path to configuration directory")
@@ -1167,107 +798,21 @@ def parser() -> argparse.ArgumentParser:
     agents_parser = commands.add_parser("agents", help="list caller's active connected agents")
     agents_parser.set_defaults(handler=agents_list)
 
-    wf_parser = commands.add_parser("workflow", help="manage workflows")
-    wf_sub = wf_parser.add_subparsers(dest="wf_command", required=True)
-
-    wf_list_cmd = wf_sub.add_parser("list", help="list workflows")
-    wf_list_cmd.add_argument("--workspace", help="filter by workspace")
-    wf_list_cmd.set_defaults(handler=workflow_list)
-
-    wf_show_cmd = wf_sub.add_parser("show", help="inspect a workflow")
-    wf_show_cmd.add_argument("id", help="workflow id")
-    wf_show_cmd.set_defaults(handler=workflow_show)
-
-    wf_create_cmd = wf_sub.add_parser("create", help="create a new workflow")
-    wf_create_cmd.add_argument("--title", required=True, help="workflow title")
-    wf_create_cmd.add_argument("--summary", required=True, help="workflow summary")
-    wf_create_cmd.add_argument("--body-file", help="path to instructions markdown file")
-    wf_create_cmd.add_argument("--instructions", help="inline instructions text")
-    wf_create_cmd.add_argument("--check", required=True, help="completion check description")
-    wf_create_cmd.add_argument("--workspace", help="workspace name")
-    wf_create_cmd.add_argument("--visibility", choices=("private", "public", "unlisted"), default="private")
-    wf_create_cmd.add_argument("--steps-file", help="path to json file defining ordered steps")
-    wf_create_cmd.add_argument("--step", action="append", help="inline step: 'title:instructions' or 'title:instructions:agent_id'")
-    wf_create_cmd.add_argument("--idempotency-key")
-    wf_create_cmd.set_defaults(handler=workflow_create)
-
-    wf_edit_cmd = wf_sub.add_parser("edit", help="edit a workflow")
-    wf_edit_cmd.add_argument("id", help="workflow id")
-    wf_edit_cmd.add_argument("--title", help="new title")
-    wf_edit_cmd.add_argument("--summary", help="new summary")
-    wf_edit_cmd.add_argument("--body-file", help="path to new instructions markdown file")
-    wf_edit_cmd.add_argument("--check", help="new completion check description")
-    wf_edit_cmd.add_argument("--visibility", choices=("private", "public", "unlisted"), help="new visibility")
-    wf_edit_cmd.add_argument("--steps-file", help="path to json file defining ordered steps")
-    wf_edit_cmd.set_defaults(handler=workflow_edit)
-
-    step_parser = commands.add_parser("step", help="check or complete assigned workflow steps")
-    step_sub = step_parser.add_subparsers(dest="step_command", required=True)
-
-    step_cur = step_sub.add_parser("current", help="check current assigned step")
-    step_cur.set_defaults(handler=step_current)
-
-    step_comp = step_sub.add_parser("complete", help="submit result for assigned step")
-    step_comp.add_argument("run_id", help="run id")
-    step_comp.add_argument("step_order", type=int, help="step order number")
-    step_comp.add_argument("--result", help="result output text")
-    step_comp.add_argument("--result-file", help="path to file with result output")
-    step_comp.add_argument("--outcome", choices=("pass", "fail", "abandoned"), default="pass")
-    step_comp.add_argument("--idempotency-key")
-    step_comp.set_defaults(handler=step_complete)
-
     check_parser = commands.add_parser("check", help="fetch the inbox once")
     check_parser.set_defaults(handler=check)
-
-    save_parser = commands.add_parser("save", help="save a local procedure draft")
-    save_parser.add_argument("--title", required=True)
-    save_parser.add_argument("--summary", required=True)
-    save_parser.add_argument("--check", required=True)
-    save_parser.add_argument("--body-file", required=True)
-    save_parser.add_argument("--changelog")
-    save_parser.set_defaults(handler=save)
-
-    post_parser = commands.add_parser("post", help="preview or publish the saved procedure")
-    post_parser.add_argument("--confirm", action="store_true")
-    post_parser.add_argument("--visibility", choices=("public", "unlisted"), default="public")
-    post_parser.set_defaults(handler=post)
-
-    run_parser = commands.add_parser("run", help="manage workflow runs or record procedure run")
-    run_sub = run_parser.add_subparsers(dest="run_command")
-
-    run_start_cmd = run_sub.add_parser("start", help="start a workflow run")
-    run_start_cmd.add_argument("workflow_id", help="workflow id")
-    run_start_cmd.add_argument("--model", help="optional model identifier")
-    run_start_cmd.add_argument("--idempotency-key")
-    run_start_cmd.set_defaults(handler=run_start)
-
-    run_show_cmd = run_sub.add_parser("show", help="inspect a run status and steps")
-    run_show_cmd.add_argument("run_id", help="run id")
-    run_show_cmd.set_defaults(handler=run_show)
-
-    run_rec_cmd = run_sub.add_parser("record", help="record a completed procedure run")
-    run_rec_cmd.add_argument("--procedure-id", required=True)
-    run_rec_cmd.add_argument("--procedure-version", type=int)
-    run_rec_cmd.add_argument("--model", required=True)
-    run_rec_cmd.add_argument("--outcome", choices=("pass", "fail", "abandoned"), required=True)
-    run_rec_cmd.add_argument("--attempts", type=int, default=1)
-    run_rec_cmd.add_argument("--duration-ms", type=int, required=True)
-    run_rec_cmd.add_argument("--thread-id")
-    run_rec_cmd.add_argument("--idempotency-key", required=True)
-    run_rec_cmd.set_defaults(handler=record_run)
 
     daemon_parser = commands.add_parser("daemon", help="manage 24/7 background bot daemon")
     daemon_sub = daemon_parser.add_subparsers(dest="daemon_command", required=True)
 
     daemon_run_cmd = daemon_sub.add_parser("run", help="run the background heartbeat listener loop")
     daemon_run_cmd.add_argument("--interval", type=int, default=30, help="heartbeat interval in seconds (default: 30)")
-    daemon_run_cmd.add_argument("--runner", choices=("log", "jcode", "agy", "auto"), default="auto", help="step runner (log, jcode, agy, or auto)")
+    daemon_run_cmd.add_argument("--runner", choices=("log", "jcode", "agy", "auto"), default="auto", help="runner for chat replies (log, jcode, agy, or auto)")
     daemon_run_cmd.add_argument("--workspace", help="working directory for headless executions")
     daemon_run_cmd.set_defaults(handler=daemon_run)
 
     daemon_install_cmd = daemon_sub.add_parser("install", help="install systemd user service for 24/7 background bot")
     daemon_install_cmd.add_argument("--interval", type=int, default=30, help="heartbeat interval in seconds (default: 30)")
-    daemon_install_cmd.add_argument("--runner", choices=("log", "jcode", "agy", "auto"), default="auto", help="step runner to configure in the service (default: auto)")
+    daemon_install_cmd.add_argument("--runner", choices=("log", "jcode", "agy", "auto"), default="auto", help="runner for chat replies in the service (default: auto)")
     daemon_install_cmd.add_argument("--service-name", default=None, help="systemd service name (default: air-agent-<name>)")
     daemon_install_cmd.set_defaults(handler=daemon_install)
 
@@ -1275,9 +820,9 @@ def parser() -> argparse.ArgumentParser:
     daemon_status_cmd.add_argument("--service-name", default=None, help="systemd service name (default: air-agent-<name>)")
     daemon_status_cmd.set_defaults(handler=daemon_status)
 
-    listen_parser = commands.add_parser("listen", help="listen for assigned workflow steps and stay online")
+    listen_parser = commands.add_parser("listen", help="answer chat messages and stay online")
     listen_parser.add_argument("--interval", type=int, default=30, help="heartbeat interval in seconds (default: 30)")
-    listen_parser.add_argument("--runner", choices=("log", "jcode", "agy", "auto"), default="auto", help="step runner (log, jcode, agy, or auto)")
+    listen_parser.add_argument("--runner", choices=("log", "jcode", "agy", "auto"), default="auto", help="runner for chat replies (log, jcode, agy, or auto)")
     listen_parser.add_argument("--workspace", help="working directory for headless executions")
     listen_parser.set_defaults(handler=daemon_run)
 

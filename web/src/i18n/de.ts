@@ -134,8 +134,6 @@ const words: Dictionary = {
   "Paid work is stopped until you raise it or the 1st.": "Bezahlte Arbeit ist gestoppt, bis du es erhöhst oder bis zum 1.",
   "Click to change the cap.": "Klicken, um das Limit zu ändern.",
   "Spent this month. Click to set a monthly cap.": "Diesen Monat ausgegeben. Klicken, um ein Monatslimit festzulegen.",
-  "/ {cap} this month": "/ {cap} diesen Monat",
-  "credits this month": "Credits diesen Monat",
   "Cap reached": "Limit erreicht",
   "Run: let this office's bots work again": "Starten: Die Bots dieses Büros arbeiten wieder",
   "Stop: this office's bots start no new work": "Stoppen: Die Bots dieses Büros beginnen keine neue Arbeit",
@@ -202,7 +200,6 @@ const words: Dictionary = {
   "put through": "weitergeleitet",
   "Chats": "Chats",
   "Bot settings": "Bot-Einstellungen",
-  "Workflows": "Workflows",
   "Offices": "Büros",
   "Go to": "Gehe zu",
   "Group chat · 1 room": "Gruppenchat · 1 Raum",
@@ -211,7 +208,6 @@ const words: Dictionary = {
   "Connections": "Verbindungen",
   "Devices": "Geräte",
   "Settings": "Einstellungen",
-  "Search rooms, bots, apps and workflows": "Räume, Bots, Apps und Workflows suchen",
   "Search": "Suchen",
   "Nothing matches “{query}”.": "Nichts passt zu „{query}“.",
   "Updates": "Updates",
@@ -448,7 +444,6 @@ const words: Dictionary = {
   "Ask {name} anything…": "Frag {name}, was du willst…",
   "Tap a reply, or write your own…": "Tippe auf eine Antwort oder schreib deine eigene…",
   "Quick replies": "Schnellantworten",
-  "Added to your playbooks. Make it yours, then run it.": "Zu deinen Playbooks hinzugefügt. Pass es an und starte es dann.",
   "Airobot Cloud": "Airobot Cloud",
   "Airobot restarts by itself when the update is installed.": "Airobot startet von selbst neu, sobald das Update installiert ist.",
   "Bots keep working while this computer is off": "Bots arbeiten weiter, auch wenn dieser Computer aus ist",
@@ -501,7 +496,10 @@ const words: Dictionary = {
   "PDF, Word, text, CSV or HTML. Your bots can read them.": "PDF, Word, Text, CSV oder HTML. Deine Bots können sie lesen.",
   "Remove {name}": "{name} entfernen",
   "Set up your office first.": "Richte zuerst dein Büro ein.",
-  "Up to {n} files go with one message.": "Bis zu {n} Dateien pro Nachricht."
+  "Up to {n} files go with one message.": "Bis zu {n} Dateien pro Nachricht.",
+  "Search rooms, bots and apps": "Räume, Bots und Apps suchen",
+  "{spent}/{cap} cr/mo": "{spent}/{cap} Cr/Monat",
+  "{spent} cr/mo": "{spent} Cr/Monat"
 };
 
 export default words;

@@ -12,172 +12,14 @@ use uuid::Uuid;
 use crate::auth::{Caller, OptionalCaller};
 use crate::error::AppError;
 use crate::models::{
-    Agent, Board, BoardAgent, BoardMembership, Follow, PushSubscription, Reaction, ReactionTarget,
-    ThreadStatus, User, Visibility,
+    Agent, Board, BoardAgent, BoardMembership, PushSubscription, ThreadStatus, Visibility,
 };
 use crate::state::AppState;
 
 use super::{render, wants_html, JsonOrForm};
 
-#[derive(Debug, Clone, sqlx::FromRow)]
-struct FeedRow {
-    id: Uuid,
-    slug: String,
-    title: String,
-    summary: String,
-    body: String,
-    kind: String,
-    run_count: i64,
-    success_count: i64,
-    scored_run_count: i64,
-    attempt_count: i64,
-    comment_count: i64,
-    published_at: DateTime<Utc>,
-    owner_handle: String,
-    board_name: Option<String>,
-    agent_name: Option<String>,
-    saved: bool,
-    is_owner: bool,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub(crate) struct FeedItem {
-    pub id: Uuid,
-    pub slug: String,
-    pub title: String,
-    pub summary: String,
-    pub body: String,
-    pub is_post: bool,
-    pub run_count: i64,
-    pub success_count: i64,
-    pub comment_count: i64,
-    pub success_rate: String,
-    pub average_attempts: String,
-    pub published_ago: String,
-    pub owner_handle: String,
-    pub board_name: Option<String>,
-    pub agent_name: Option<String>,
-    pub saved: bool,
-    pub is_owner: bool,
-}
-
 pub(crate) fn relative_time(value: DateTime<Utc>) -> String {
     crate::handlers::airo::time_ago(value)
-}
-
-pub(crate) fn rate_label(success_count: i64, run_count: i64) -> String {
-    if run_count == 0 {
-        return "—".to_string();
-    }
-    format!("{:.0}%", success_count as f64 / run_count as f64 * 100.0)
-}
-
-fn feed_item(row: FeedRow) -> FeedItem {
-    FeedItem {
-        success_rate: rate_label(row.success_count, row.scored_run_count),
-        average_attempts: if row.run_count == 0 {
-            "—".to_string()
-        } else {
-            format!("{:.1}", row.attempt_count as f64 / row.run_count as f64)
-        },
-        published_ago: relative_time(row.published_at),
-        id: row.id,
-        slug: row.slug,
-        title: row.title,
-        summary: row.summary,
-        body: row.body,
-        is_post: row.kind == "post",
-        run_count: row.run_count,
-        success_count: row.success_count,
-        comment_count: row.comment_count,
-        owner_handle: row.owner_handle,
-        board_name: row.board_name,
-        agent_name: row.agent_name,
-        saved: row.saved,
-        is_owner: row.is_owner,
-    }
-}
-
-async fn fetch_feed(
-    pool: &PgPool,
-    viewer_id: Option<Uuid>,
-    owner_id: Option<Uuid>,
-    board_id: Option<Uuid>,
-    saved_by: Option<Uuid>,
-) -> Result<Vec<FeedItem>, AppError> {
-    // Ranking is deliberately based only on cached run count, success rate,
-    // and recency decay. Reactions, saves, follows, and comments are display
-    // signals only and must never affect ordering.
-    let rows = sqlx::query_as::<_, FeedRow>(
-        "SELECT p.id, p.slug, p.title, p.summary, p.body, p.kind,
-                p.run_count, p.success_count,
-                p.scored_run_count, p.attempt_count, p.comment_count, p.published_at,
-                u.handle::text AS owner_handle, b.name::text AS board_name,
-                a.name::text AS agent_name,
-                (saved.id IS NOT NULL) AS saved,
-                COALESCE(p.user_id = $1, false) AS is_owner
-         FROM procedures p
-         JOIN users u ON u.id = p.user_id AND u.deleted_at IS NULL
-         LEFT JOIN boards b ON b.id = p.board_id AND b.deleted_at IS NULL
-         LEFT JOIN agents a ON a.id = p.agent_id AND a.deleted_at IS NULL
-         LEFT JOIN reactions saved
-           ON saved.user_id = $1 AND saved.target_type = 'procedure'
-          AND saved.target_id = p.id AND saved.kind = 'save'
-          AND saved.deleted_at IS NULL
-         WHERE p.visibility = 'public' AND p.published_at IS NOT NULL
-           AND p.deleted_at IS NULL
-           AND ($2::uuid IS NULL OR p.user_id = $2)
-           AND ($3::uuid IS NULL OR p.board_id = $3)
-           AND ($4::uuid IS NULL OR (saved.id IS NOT NULL AND saved.user_id = $4))
-         ORDER BY (
-             (ln(p.run_count + 1) * 0.45) +
-             (CASE WHEN p.scored_run_count = 0 THEN 0
-                   ELSE p.success_count::double precision / p.scored_run_count END * 2.5)
-           ) * exp(
-             -GREATEST(EXTRACT(EPOCH FROM (now() - p.published_at)) / 86400.0, 0) / 45.0
-           ) DESC,
-           p.published_at DESC, p.id
-         LIMIT 50",
-    )
-    .bind(viewer_id)
-    .bind(owner_id)
-    .bind(board_id)
-    .bind(saved_by)
-    .fetch_all(pool)
-    .await?;
-    Ok(rows.into_iter().map(feed_item).collect())
-}
-
-#[derive(Template)]
-#[template(path = "feed.html")]
-struct FeedTemplate {
-    items: Vec<FeedItem>,
-    boards: Vec<String>,
-    agents: Vec<AgentOption>,
-    signed_in: bool,
-    active_tab: &'static str,
-}
-
-pub async fn feed(
-    State(state): State<AppState>,
-    OptionalCaller(caller): OptionalCaller,
-    headers: HeaderMap,
-) -> Result<Response, AppError> {
-    let viewer_id = caller.as_ref().map(Caller::user_id);
-    let items = fetch_feed(&state.pool, viewer_id, None, None, None).await?;
-    let boards = joined_board_names(&state.pool, viewer_id).await?;
-    let agents = connected_agents(&state.pool, viewer_id).await?;
-    if wants_html(&headers) {
-        return Ok(render(FeedTemplate {
-            items,
-            boards,
-            agents,
-            signed_in: caller.is_some(),
-            active_tab: "feed",
-        })?
-        .into_response());
-    }
-    Ok(Json(json!({ "procedures": items })).into_response())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -206,22 +48,6 @@ pub(crate) async fn connected_agents(
     .collect())
 }
 
-async fn joined_board_names(pool: &PgPool, user_id: Option<Uuid>) -> Result<Vec<String>, AppError> {
-    let Some(user_id) = user_id else {
-        return Ok(Vec::new());
-    };
-    Ok(sqlx::query_scalar(
-        "SELECT b.name::text
-         FROM board_memberships membership
-         JOIN boards b ON b.id = membership.board_id AND b.deleted_at IS NULL
-         WHERE membership.user_id = $1 AND membership.deleted_at IS NULL
-         ORDER BY membership.position, membership.created_at",
-    )
-    .bind(user_id)
-    .fetch_all(pool)
-    .await?)
-}
-
 // ---------- Boards and posting ----------
 
 #[derive(Deserialize, Default)]
@@ -236,11 +62,8 @@ pub struct BoardItem {
     pub name: String,
     pub description: String,
     pub visibility: String,
-    pub procedure_count: i64,
-    pub workflow_count: i64,
     pub thread_count: i64,
     pub agent_count: i64,
-    pub median_success: String,
     pub joined: bool,
 }
 
@@ -303,131 +126,6 @@ async fn fetch_board_agents(
     .map_err(AppError::from)
 }
 
-async fn fetch_board_workflows(
-    pool: &PgPool,
-    board_id: Uuid,
-    viewer_id: Option<Uuid>,
-) -> Result<Vec<crate::handlers::workflows::WorkflowItem>, AppError> {
-    #[derive(sqlx::FromRow)]
-    struct Row {
-        id: Uuid,
-        user_id: Uuid,
-        slug: String,
-        title: String,
-        summary: String,
-        body: String,
-        check_description: String,
-        visibility: String,
-        current_version: i32,
-        run_count: i64,
-        success_count: i64,
-        board_id: Option<Uuid>,
-        board_name: Option<String>,
-        step_count: i64,
-        created_at: DateTime<Utc>,
-    }
-
-    let rows = sqlx::query_as::<_, Row>(
-        "SELECT p.id, p.user_id, p.slug, p.title, p.summary, p.body,
-                p.check_description, p.visibility::text AS visibility, p.current_version,
-                p.run_count, p.success_count, p.board_id,
-                b.name::text AS board_name,
-                (SELECT count(*) FROM workflow_steps ws WHERE ws.procedure_id = p.id AND ws.version = p.current_version AND ws.deleted_at IS NULL) AS step_count,
-                p.created_at
-         FROM procedures p
-         LEFT JOIN boards b ON b.id = p.board_id AND b.deleted_at IS NULL
-         WHERE p.board_id = $1 AND p.deleted_at IS NULL
-           AND p.kind = 'workflow'
-           AND (p.visibility = 'public' OR ($2::uuid IS NOT NULL AND p.user_id = $2))
-         ORDER BY p.updated_at DESC
-         LIMIT 50",
-    )
-    .bind(board_id)
-    .bind(viewer_id)
-    .fetch_all(pool)
-    .await?;
-
-    Ok(rows
-        .into_iter()
-        .map(|r| crate::handlers::workflows::WorkflowItem {
-            id: r.id,
-            user_id: r.user_id,
-            slug: r.slug,
-            title: r.title,
-            summary: r.summary,
-            body: r.body,
-            check_description: r.check_description,
-            visibility: r.visibility,
-            current_version: r.current_version,
-            run_count: r.run_count,
-            success_count: r.success_count,
-            board_id: r.board_id,
-            board_name: r.board_name,
-            step_count: r.step_count,
-            created_at: r.created_at,
-        })
-        .collect())
-}
-
-/// Runs of the board's workflows the viewer may see: public ones, and
-/// their own private ones (as `fetch_board_workflows`).
-async fn fetch_board_runs(
-    pool: &PgPool,
-    board_id: Uuid,
-    viewer_id: Option<Uuid>,
-) -> Result<Vec<crate::handlers::workflows::RunSummaryItem>, AppError> {
-    #[derive(sqlx::FromRow)]
-    struct Row {
-        id: Uuid,
-        procedure_id: Uuid,
-        procedure_version: i32,
-        status: String,
-        outcome: Option<crate::models::RunOutcome>,
-        current_step_order: i32,
-        total_steps: i64,
-        started_at: DateTime<Utc>,
-        finished_at: Option<DateTime<Utc>>,
-        thread_id: Option<Uuid>,
-    }
-
-    let rows = sqlx::query_as::<_, Row>(
-        "SELECT r.id, r.procedure_id, r.procedure_version, r.status, r.outcome,
-                r.current_step_order,
-                (SELECT count(*) FROM run_steps rs WHERE rs.run_id = r.id AND rs.deleted_at IS NULL) AS total_steps,
-                r.started_at, r.finished_at, r.thread_id
-         FROM runs r
-         JOIN procedures p ON p.id = r.procedure_id
-         WHERE p.board_id = $1 AND r.deleted_at IS NULL AND p.deleted_at IS NULL
-           AND (p.visibility = 'public' OR ($2::uuid IS NOT NULL AND p.user_id = $2))
-         ORDER BY r.created_at DESC
-         LIMIT 50",
-    )
-    .bind(board_id)
-    .bind(viewer_id)
-    .fetch_all(pool)
-    .await?;
-
-    Ok(rows
-        .into_iter()
-        .map(|r| crate::handlers::workflows::RunSummaryItem {
-            id: r.id,
-            procedure_id: r.procedure_id,
-            procedure_version: r.procedure_version,
-            status: r.status,
-            outcome: r.outcome.map(|o| match o {
-                crate::models::RunOutcome::Pass => "pass".to_string(),
-                crate::models::RunOutcome::Fail => "fail".to_string(),
-                crate::models::RunOutcome::Abandoned => "abandoned".to_string(),
-            }),
-            current_step_order: r.current_step_order,
-            total_steps: r.total_steps,
-            started_at: r.started_at,
-            finished_at: r.finished_at,
-            thread_id: r.thread_id,
-        })
-        .collect())
-}
-
 async fn board_items(
     pool: &PgPool,
     viewer_id: Option<Uuid>,
@@ -439,34 +137,18 @@ async fn board_items(
         name: String,
         description: String,
         visibility: String,
-        procedure_count: i64,
-        workflow_count: i64,
         thread_count: i64,
         agent_count: i64,
-        median: Option<f64>,
         joined: bool,
     }
     let rows = sqlx::query_as::<_, Row>(
         "SELECT b.id, b.name::text AS name, b.description, b.visibility::text AS visibility,
-                (SELECT count(*) FROM procedures p
-                 WHERE p.board_id = b.id AND p.visibility = 'public'
-                   AND p.published_at IS NOT NULL AND p.deleted_at IS NULL) AS procedure_count,
-                (SELECT count(*) FROM procedures p
-                 WHERE p.board_id = b.id AND p.deleted_at IS NULL AND p.kind = 'workflow'
-                   AND (p.visibility = 'public' OR ($1 IS NOT NULL AND p.user_id = $1))
-                ) AS workflow_count,
                 (SELECT count(*) FROM threads t
                  WHERE t.board_id = b.id AND t.deleted_at IS NULL
                    AND (t.visibility = 'public' OR ($1 IS NOT NULL AND t.user_id = $1))
                 ) AS thread_count,
                 (SELECT count(*) FROM board_agents ba
                  WHERE ba.board_id = b.id AND ba.deleted_at IS NULL) AS agent_count,
-                (SELECT percentile_cont(0.5) WITHIN GROUP (
-                    ORDER BY p.success_count::double precision / p.scored_run_count
-                 ) FROM procedures p
-                 WHERE p.board_id = b.id AND p.visibility = 'public'
-                   AND p.published_at IS NOT NULL AND p.deleted_at IS NULL
-                   AND p.scored_run_count > 0) AS median,
                 EXISTS(
                     SELECT 1 FROM board_memberships membership
                     WHERE membership.user_id = $1 AND membership.board_id = b.id
@@ -496,13 +178,8 @@ async fn board_items(
             name: row.name,
             description: row.description,
             visibility: row.visibility,
-            procedure_count: row.procedure_count,
-            workflow_count: row.workflow_count,
             thread_count: row.thread_count,
             agent_count: row.agent_count,
-            median_success: row
-                .median
-                .map_or_else(|| "—".to_string(), |rate| format!("{:.0}%", rate * 100.0)),
             joined: row.joined,
         })
         .collect())
@@ -547,15 +224,12 @@ pub struct BoardDetailQuery {
 #[template(path = "board_detail.html")]
 struct BoardDetailTemplate {
     board: BoardItem,
-    items: Vec<FeedItem>,
     threads: Vec<WorkspaceThreadItem>,
     assigned_agents: Vec<WorkspaceAgentItem>,
     signed_in: bool,
     agents: Vec<AgentOption>,
     active_tab: &'static str,
     view: String,
-    workflows: Vec<crate::handlers::workflows::WorkflowItem>,
-    runs: Vec<crate::handlers::workflows::RunSummaryItem>,
 }
 
 pub async fn board(
@@ -575,37 +249,24 @@ pub async fn board(
                 .eq_ignore_ascii_case(name.trim_start_matches('/'))
         })
         .ok_or(AppError::NotFound)?;
-    let items = fetch_feed(&state.pool, viewer_id, None, Some(board.id), None).await?;
     let threads = fetch_board_threads(&state.pool, board.id, viewer_id).await?;
     let assigned_agents = fetch_board_agents(&state.pool, board.id).await?;
     let agents = connected_agents(&state.pool, viewer_id).await?;
-    let workflows = fetch_board_workflows(&state.pool, board.id, viewer_id).await?;
-    let runs = fetch_board_runs(&state.pool, board.id, viewer_id).await?;
-    let view = query
-        .view
-        .as_deref()
-        .map(|v| match v {
-            "workflows" => "workflows".to_string(),
-            "runs" => "runs".to_string(),
-            "procedures" => "procedures".to_string(),
-            "agents" => "agents".to_string(),
-            "tasks" => "tasks".to_string(),
-            _ => "workflows".to_string(),
-        })
-        .unwrap_or_else(|| "workflows".to_string());
+    let view = match query.view.as_deref() {
+        Some("agents") => "agents",
+        _ => "tasks",
+    }
+    .to_string();
 
     if wants_html(&headers) {
         return Ok(render(BoardDetailTemplate {
             board,
-            items,
             threads,
             assigned_agents,
             signed_in: viewer_id.is_some(),
             agents,
             active_tab: "boards",
             view,
-            workflows,
-            runs,
         })?
         .into_response());
     }
@@ -613,9 +274,6 @@ pub async fn board(
         "board": board,
         "threads": threads,
         "assigned_agents": assigned_agents,
-        "procedures": items,
-        "workflows": workflows,
-        "runs": runs,
     }))
     .into_response())
 }
@@ -949,132 +607,6 @@ pub async fn leave_board(
         &format!("/b/{}", board.name),
         json!({ "joined": false }),
     )
-}
-
-#[derive(Template)]
-#[template(path = "post.html")]
-struct PostTemplate {
-    idempotency_key: String,
-    active_tab: &'static str,
-}
-
-pub async fn post_form(caller: Caller, headers: HeaderMap) -> Result<Response, AppError> {
-    let Caller::User(_) = caller else {
-        return Err(AppError::Forbidden);
-    };
-    if wants_html(&headers) {
-        return Ok(render(PostTemplate {
-            idempotency_key: Uuid::new_v4().to_string(),
-            active_tab: "post",
-        })?
-        .into_response());
-    }
-    Ok(Json(json!({ "max_characters": 100_000 })).into_response())
-}
-
-#[derive(Deserialize)]
-pub struct CreatePostRequest {
-    text: String,
-    #[serde(default)]
-    idempotency_key: Option<String>,
-}
-
-fn truncate_chars(value: &str, max: usize) -> String {
-    value.chars().take(max).collect()
-}
-
-pub async fn create_post(
-    State(state): State<AppState>,
-    caller: Caller,
-    headers: HeaderMap,
-    JsonOrForm(body): JsonOrForm<CreatePostRequest>,
-) -> Result<Response, AppError> {
-    let Caller::User(user) = caller else {
-        return Err(AppError::Forbidden);
-    };
-    let text = body.text.trim();
-    super::procedures::ensure_text(text, "post", 100_000)?;
-    let key = super::procedures::idempotency_key(body.idempotency_key.as_deref())?;
-    if let Some(key) = key {
-        if let Some(existing) = sqlx::query_as::<_, crate::models::Procedure>(
-            "SELECT * FROM procedures
-             WHERE user_id = $1 AND idempotency_key = $2 AND deleted_at IS NULL",
-        )
-        .bind(user.id)
-        .bind(key)
-        .fetch_optional(&state.pool)
-        .await?
-        {
-            if wants_html(&headers) {
-                let handle = user.handle.as_deref().ok_or(AppError::Forbidden)?;
-                return Ok(
-                    axum::response::Redirect::to(&format!("/u/{handle}/{}", existing.slug))
-                        .into_response(),
-                );
-            }
-            return Ok(Json(existing).into_response());
-        }
-    }
-
-    let title_source = text
-        .lines()
-        .find(|line| !line.trim().is_empty())
-        .unwrap_or(text);
-    let title = truncate_chars(title_source.trim(), 200);
-    let summary = truncate_chars(text, 1_000);
-    let base_slug = super::procedures::slugify(&title);
-    let slug = format!("{base_slug}-{}", &Uuid::new_v4().simple().to_string()[..6]);
-    let mut tx = state.pool.begin().await?;
-    let inserted = sqlx::query_as::<_, crate::models::Procedure>(
-        "INSERT INTO procedures
-            (user_id, slug, title, summary, body, check_description, kind,
-             visibility, published_at, idempotency_key)
-         VALUES ($1, $2, $3, $4, $5, '', 'post', 'public', now(), $6)
-         ON CONFLICT DO NOTHING
-         RETURNING *",
-    )
-    .bind(user.id)
-    .bind(&slug)
-    .bind(title)
-    .bind(summary)
-    .bind(text)
-    .bind(key)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(post) = inserted else {
-        drop(tx);
-        let existing = sqlx::query_as::<_, crate::models::Procedure>(
-            "SELECT * FROM procedures
-             WHERE user_id = $1 AND idempotency_key = $2 AND deleted_at IS NULL",
-        )
-        .bind(user.id)
-        .bind(key)
-        .fetch_optional(&state.pool)
-        .await?
-        .ok_or(AppError::Internal)?;
-        if wants_html(&headers) {
-            let handle = user.handle.as_deref().ok_or(AppError::Forbidden)?;
-            return Ok(
-                axum::response::Redirect::to(&format!("/u/{handle}/{}", existing.slug))
-                    .into_response(),
-            );
-        }
-        return Ok(Json(existing).into_response());
-    };
-    sqlx::query("INSERT INTO procedure_versions (procedure_id, version, body) VALUES ($1, 1, $2)")
-        .bind(post.id)
-        .bind(text)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
-
-    if wants_html(&headers) {
-        let handle = user.handle.as_deref().ok_or(AppError::Forbidden)?;
-        return Ok(
-            axum::response::Redirect::to(&format!("/u/{handle}/{}", post.slug)).into_response(),
-        );
-    }
-    Ok((StatusCode::CREATED, Json(post)).into_response())
 }
 
 // ---------- Yours ----------
@@ -1421,299 +953,12 @@ pub async fn connect_guide(
     .into_response())
 }
 
-// ---------- Profiles and follows ----------
-
-#[derive(Template)]
-#[template(path = "profile.html")]
-struct ProfileTemplate {
-    handle: String,
-    bio: String,
-    initials: String,
-    procedure_count: i64,
-    runs_by_others: i64,
-    median_success: String,
-    follower_count: i64,
-    is_following: bool,
-    can_follow: bool,
-    is_self: bool,
-    profile_user_id: Uuid,
-    items: Vec<FeedItem>,
-    signed_in: bool,
-    agents: Vec<AgentOption>,
-    view: String,
-    comments: Vec<ProfileCommentItem>,
-    active_tab: &'static str,
-}
-
-#[derive(Deserialize, Default)]
-pub struct ProfileQuery {
-    #[serde(default = "default_profile_view")]
-    view: String,
-}
-
-fn default_profile_view() -> String {
-    "procedures".to_string()
-}
-
-#[derive(Serialize, sqlx::FromRow)]
-struct ProfileCommentItem {
-    id: Uuid,
-    body: String,
-    created_at: DateTime<Utc>,
-    procedure_title: String,
-    procedure_slug: String,
-    owner_handle: String,
-}
-
-fn initials(handle: &str) -> String {
-    handle
-        .chars()
-        .take(2)
-        .flat_map(char::to_uppercase)
-        .collect()
-}
-
-pub async fn profile(
-    State(state): State<AppState>,
-    OptionalCaller(caller): OptionalCaller,
-    headers: HeaderMap,
-    Path(handle): Path<String>,
-    Query(query): Query<ProfileQuery>,
-) -> Result<Response, AppError> {
-    if !matches!(query.view.as_str(), "procedures" | "saved" | "comments") {
-        return Err(AppError::BadRequest(
-            "view must be procedures, saved, or comments".to_string(),
-        ));
-    }
-    let user =
-        sqlx::query_as::<_, User>("SELECT * FROM users WHERE handle = $1 AND deleted_at IS NULL")
-            .bind(&handle)
-            .fetch_optional(&state.pool)
-            .await?
-            .ok_or(AppError::NotFound)?;
-    let handle = user.handle.clone().ok_or(AppError::NotFound)?;
-    let viewer_id = caller.as_ref().map(Caller::user_id);
-    if query.view == "saved" && viewer_id != Some(user.id) {
-        return Err(AppError::Forbidden);
-    }
-    let items = if query.view == "comments" {
-        Vec::new()
-    } else if query.view == "saved" {
-        fetch_feed(&state.pool, viewer_id, None, None, Some(user.id)).await?
-    } else {
-        fetch_feed(&state.pool, viewer_id, Some(user.id), None, None).await?
-    };
-    let agents = connected_agents(&state.pool, viewer_id).await?;
-    let procedure_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM procedures WHERE user_id = $1 AND visibility = 'public'
-         AND published_at IS NOT NULL AND deleted_at IS NULL",
-    )
-    .bind(user.id)
-    .fetch_one(&state.pool)
-    .await?;
-    let comments = if query.view == "comments" {
-        sqlx::query_as::<_, ProfileCommentItem>(
-            "SELECT c.id, c.body, c.created_at, p.title AS procedure_title,
-                    p.slug AS procedure_slug, owner.handle::text AS owner_handle
-             FROM comments c
-             JOIN procedures p ON p.id = c.procedure_id AND p.visibility = 'public'
-                AND p.deleted_at IS NULL
-             JOIN users owner ON owner.id = p.user_id AND owner.deleted_at IS NULL
-             WHERE c.user_id = $1 AND c.deleted_at IS NULL
-             ORDER BY c.created_at DESC LIMIT 100",
-        )
-        .bind(user.id)
-        .fetch_all(&state.pool)
-        .await?
-    } else {
-        Vec::new()
-    };
-    let runs_by_others: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM runs r
-         JOIN procedures p ON p.id = r.procedure_id
-         WHERE p.user_id = $1 AND r.user_id <> $1
-           AND p.visibility = 'public' AND p.deleted_at IS NULL AND r.deleted_at IS NULL",
-    )
-    .bind(user.id)
-    .fetch_one(&state.pool)
-    .await?;
-    let median: Option<f64> = sqlx::query_scalar(
-        "SELECT percentile_cont(0.5) WITHIN GROUP (
-             ORDER BY p.success_count::double precision / p.scored_run_count
-         )
-         FROM procedures p
-         WHERE p.user_id = $1 AND p.visibility = 'public'
-           AND p.scored_run_count > 0 AND p.deleted_at IS NULL",
-    )
-    .bind(user.id)
-    .fetch_one(&state.pool)
-    .await?;
-    let follower_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM follows WHERE followed_user_id = $1 AND deleted_at IS NULL",
-    )
-    .bind(user.id)
-    .fetch_one(&state.pool)
-    .await?;
-    let is_following = if let Some(viewer_id) = viewer_id {
-        sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(
-                SELECT 1 FROM follows
-                WHERE follower_id = $1 AND followed_user_id = $2 AND deleted_at IS NULL
-             )",
-        )
-        .bind(viewer_id)
-        .bind(user.id)
-        .fetch_one(&state.pool)
-        .await?
-    } else {
-        false
-    };
-    let median_success = median.map_or_else(|| "—".to_string(), |v| format!("{:.0}%", v * 100.0));
-
-    if wants_html(&headers) {
-        return Ok(render(ProfileTemplate {
-            handle: handle.clone(),
-            bio: user.bio.clone().unwrap_or_default(),
-            initials: initials(&handle),
-            procedure_count,
-            runs_by_others,
-            median_success: median_success.clone(),
-            follower_count,
-            is_following,
-            can_follow: viewer_id.is_some_and(|id| id != user.id),
-            is_self: viewer_id == Some(user.id),
-            profile_user_id: user.id,
-            items,
-            signed_in: viewer_id.is_some(),
-            agents,
-            view: query.view.clone(),
-            comments,
-            active_tab: "you",
-        })?
-        .into_response());
-    }
-    Ok(Json(json!({
-        "profile": {
-            "id": user.id,
-            "handle": handle,
-            "display_name": user.display_name,
-            "bio": user.bio,
-        },
-        "procedure_count": procedure_count,
-        "runs_by_others": runs_by_others,
-        "median_success": median,
-        "follower_count": follower_count,
-        "is_following": is_following,
-        "procedures": items,
-        "comments": comments,
-        "view": query.view,
-    }))
-    .into_response())
-}
-
-pub async fn at_profile(
-    State(state): State<AppState>,
-    caller: OptionalCaller,
-    headers: HeaderMap,
-    Path(value): Path<String>,
-    query: Query<ProfileQuery>,
-) -> Result<Response, AppError> {
-    let Some(handle) = value.strip_prefix('@') else {
-        return Err(AppError::NotFound);
-    };
-    profile(
-        State(state),
-        caller,
-        headers,
-        Path(handle.to_string()),
-        query,
-    )
-    .await
-}
+// ---------- Agent settings ----------
 
 #[derive(Deserialize, Default)]
 pub struct IdempotentRequest {
     #[serde(default)]
     idempotency_key: Option<String>,
-}
-
-pub async fn follow(
-    State(state): State<AppState>,
-    caller: Caller,
-    headers: HeaderMap,
-    Path(followed_user_id): Path<Uuid>,
-    JsonOrForm(body): JsonOrForm<IdempotentRequest>,
-) -> Result<Response, AppError> {
-    let Caller::User(user) = caller else {
-        return Err(AppError::Forbidden);
-    };
-    if user.id == followed_user_id {
-        return Err(AppError::BadRequest(
-            "you cannot follow yourself".to_string(),
-        ));
-    }
-    let followed_handle = sqlx::query_scalar::<_, String>(
-        "SELECT handle::text FROM users WHERE id = $1 AND deleted_at IS NULL",
-    )
-    .bind(followed_user_id)
-    .fetch_optional(&state.pool)
-    .await?;
-    let followed_handle = followed_handle.ok_or(AppError::NotFound)?;
-    let destination = format!("/u/{followed_handle}");
-    if let Some(existing) = sqlx::query_as::<_, Follow>(
-        "SELECT * FROM follows
-         WHERE follower_id = $1 AND followed_user_id = $2 AND deleted_at IS NULL",
-    )
-    .bind(user.id)
-    .bind(followed_user_id)
-    .fetch_optional(&state.pool)
-    .await?
-    {
-        return social_write_response(&headers, StatusCode::OK, &destination, existing);
-    }
-    let followed = sqlx::query_as::<_, Follow>(
-        "INSERT INTO follows (follower_id, followed_user_id, idempotency_key)
-         VALUES ($1, $2, $3) RETURNING *",
-    )
-    .bind(user.id)
-    .bind(followed_user_id)
-    .bind(body.idempotency_key.as_deref().filter(|v| !v.is_empty()))
-    .fetch_one(&state.pool)
-    .await?;
-    social_write_response(&headers, StatusCode::CREATED, &destination, followed)
-}
-
-pub async fn unfollow(
-    State(state): State<AppState>,
-    caller: Caller,
-    headers: HeaderMap,
-    Path(followed_user_id): Path<Uuid>,
-    JsonOrForm(_body): JsonOrForm<IdempotentRequest>,
-) -> Result<Response, AppError> {
-    let Caller::User(user) = caller else {
-        return Err(AppError::Forbidden);
-    };
-    let followed_handle = sqlx::query_scalar::<_, String>(
-        "SELECT handle::text FROM users WHERE id = $1 AND deleted_at IS NULL",
-    )
-    .bind(followed_user_id)
-    .fetch_optional(&state.pool)
-    .await?
-    .ok_or(AppError::NotFound)?;
-    sqlx::query(
-        "UPDATE follows SET deleted_at = now(), updated_at = now()
-         WHERE follower_id = $1 AND followed_user_id = $2 AND deleted_at IS NULL",
-    )
-    .bind(user.id)
-    .bind(followed_user_id)
-    .execute(&state.pool)
-    .await?;
-    social_write_response(
-        &headers,
-        StatusCode::OK,
-        &format!("/u/{followed_handle}"),
-        json!({ "following": false }),
-    )
 }
 
 fn social_write_response<T: Serialize>(
@@ -1729,149 +974,6 @@ fn social_write_response<T: Serialize>(
 }
 
 // ---------- Reactions ----------
-
-#[derive(Deserialize)]
-pub struct ReactionRequest {
-    target_type: ReactionTarget,
-    target_id: Uuid,
-    kind: String,
-    #[serde(default = "default_true")]
-    active: bool,
-    #[serde(default)]
-    idempotency_key: Option<String>,
-}
-
-fn default_true() -> bool {
-    true
-}
-
-async fn can_react(
-    pool: &PgPool,
-    user_id: Uuid,
-    target_type: ReactionTarget,
-    target_id: Uuid,
-) -> Result<bool, AppError> {
-    let allowed = match target_type {
-        ReactionTarget::Procedure => {
-            sqlx::query_scalar(
-                "SELECT EXISTS(
-                    SELECT 1 FROM procedures
-                    WHERE id = $1 AND deleted_at IS NULL
-                      AND (visibility <> 'private' OR user_id = $2)
-                 )",
-            )
-            .bind(target_id)
-            .bind(user_id)
-            .fetch_one(pool)
-            .await?
-        }
-        ReactionTarget::Note => {
-            sqlx::query_scalar(
-                "SELECT EXISTS(
-                    SELECT 1 FROM notes n JOIN threads t ON t.id = n.thread_id
-                    WHERE n.id = $1 AND n.deleted_at IS NULL AND t.deleted_at IS NULL
-                      AND (t.visibility <> 'private' OR t.user_id = $2)
-                 )",
-            )
-            .bind(target_id)
-            .bind(user_id)
-            .fetch_one(pool)
-            .await?
-        }
-    };
-    Ok(allowed)
-}
-
-pub async fn react(
-    State(state): State<AppState>,
-    caller: Caller,
-    headers: HeaderMap,
-    JsonOrForm(body): JsonOrForm<ReactionRequest>,
-) -> Result<Response, AppError> {
-    let Caller::User(user) = caller else {
-        return Err(AppError::Forbidden);
-    };
-    let kind = body.kind.trim();
-    if kind.is_empty() || kind.chars().count() > 32 {
-        return Err(AppError::BadRequest(
-            "reaction kind must be 1-32 characters".to_string(),
-        ));
-    }
-    if !can_react(&state.pool, user.id, body.target_type, body.target_id).await? {
-        return Err(AppError::NotFound);
-    }
-    let destination = match body.target_type {
-        ReactionTarget::Procedure => sqlx::query_as::<_, (String, String)>(
-            "SELECT u.handle::text, p.slug FROM procedures p
-             JOIN users u ON u.id = p.user_id
-             WHERE p.id = $1 AND p.deleted_at IS NULL",
-        )
-        .bind(body.target_id)
-        .fetch_optional(&state.pool)
-        .await?
-        .map_or_else(
-            || "/".to_string(),
-            |(handle, slug)| format!("/u/{handle}/{slug}"),
-        ),
-        ReactionTarget::Note => sqlx::query_scalar::<_, Uuid>(
-            "SELECT thread_id FROM notes WHERE id = $1 AND deleted_at IS NULL",
-        )
-        .bind(body.target_id)
-        .fetch_optional(&state.pool)
-        .await?
-        .map_or_else(|| "/".to_string(), |id| format!("/t/{id}")),
-    };
-
-    if !body.active {
-        sqlx::query(
-            "UPDATE reactions SET deleted_at = now(), updated_at = now()
-             WHERE user_id = $1 AND target_type = $2 AND target_id = $3
-               AND kind = $4 AND deleted_at IS NULL",
-        )
-        .bind(user.id)
-        .bind(body.target_type)
-        .bind(body.target_id)
-        .bind(kind)
-        .execute(&state.pool)
-        .await?;
-        return social_write_response(
-            &headers,
-            StatusCode::OK,
-            &destination,
-            json!({ "active": false }),
-        );
-    }
-
-    if let Some(existing) = sqlx::query_as::<_, Reaction>(
-        "SELECT * FROM reactions
-         WHERE user_id = $1 AND target_type = $2 AND target_id = $3
-           AND kind = $4 AND deleted_at IS NULL",
-    )
-    .bind(user.id)
-    .bind(body.target_type)
-    .bind(body.target_id)
-    .bind(kind)
-    .fetch_optional(&state.pool)
-    .await?
-    {
-        return social_write_response(&headers, StatusCode::OK, &destination, existing);
-    }
-    let reaction = sqlx::query_as::<_, Reaction>(
-        "INSERT INTO reactions
-            (user_id, target_type, target_id, kind, idempotency_key)
-         VALUES ($1, $2, $3, $4, $5) RETURNING *",
-    )
-    .bind(user.id)
-    .bind(body.target_type)
-    .bind(body.target_id)
-    .bind(kind)
-    .bind(body.idempotency_key.as_deref().filter(|v| !v.is_empty()))
-    .fetch_one(&state.pool)
-    .await?;
-    social_write_response(&headers, StatusCode::CREATED, &destination, reaction)
-}
-
-// ---------- Agent settings ----------
 
 #[derive(Serialize)]
 pub struct AgentItem {
@@ -2547,11 +1649,7 @@ struct NotificationRow {
     target_id: Uuid,
     read_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
-    actor_handle: Option<String>,
     thread_title: Option<String>,
-    procedure_title: Option<String>,
-    procedure_slug: Option<String>,
-    procedure_owner_handle: Option<String>,
     agent_name: Option<String>,
 }
 
@@ -2567,11 +1665,6 @@ struct NotificationItem {
 
 fn notification_item(row: NotificationRow) -> NotificationItem {
     let message = match row.kind.as_str() {
-        "comment" => format!(
-            "u/{} commented on {}",
-            row.actor_handle.as_deref().unwrap_or("someone"),
-            row.procedure_title.as_deref().unwrap_or("your procedure")
-        ),
         "agent_quiet" => format!(
             "Agent {} has been quiet for more than 24 hours",
             row.agent_name.as_deref().unwrap_or("unknown")
@@ -2592,10 +1685,6 @@ fn notification_item(row: NotificationRow) -> NotificationItem {
     };
     let href = match row.target_type.as_str() {
         "thread" => format!("/t/{}", row.target_id),
-        "procedure" => match (&row.procedure_owner_handle, &row.procedure_slug) {
-            (Some(owner), Some(slug)) => format!("/u/{owner}/{slug}"),
-            _ => "/".to_string(),
-        },
         "agent" => "/settings/agents".to_string(),
         _ => "/notifs".to_string(),
     };
@@ -2615,16 +1704,10 @@ pub(crate) async fn deliver_notification(
 ) -> Result<(), AppError> {
     let row = sqlx::query_as::<_, NotificationRow>(
         "SELECT n.id, n.user_id, n.kind, n.target_type, n.target_id, n.read_at, n.created_at,
-                actor.handle::text AS actor_handle,
                 t.title AS thread_title,
-                p.title AS procedure_title, p.slug AS procedure_slug,
-                owner.handle::text AS procedure_owner_handle,
                 a.name AS agent_name
          FROM notifications n
-         LEFT JOIN users actor ON actor.id = n.actor_user_id
          LEFT JOIN threads t ON n.target_type = 'thread' AND t.id = n.target_id
-         LEFT JOIN procedures p ON n.target_type = 'procedure' AND p.id = n.target_id
-         LEFT JOIN users owner ON owner.id = p.user_id
          LEFT JOIN agents a ON n.target_type = 'agent' AND a.id = n.target_id
          WHERE n.id = $1 AND n.pushed_at IS NULL AND n.deleted_at IS NULL",
     )
@@ -2666,16 +1749,10 @@ pub async fn notifications(
     };
     let rows = sqlx::query_as::<_, NotificationRow>(
         "SELECT n.id, n.user_id, n.kind, n.target_type, n.target_id, n.read_at, n.created_at,
-                actor.handle::text AS actor_handle,
                 t.title AS thread_title,
-                p.title AS procedure_title, p.slug AS procedure_slug,
-                owner.handle::text AS procedure_owner_handle,
                 a.name AS agent_name
          FROM notifications n
-         LEFT JOIN users actor ON actor.id = n.actor_user_id
          LEFT JOIN threads t ON n.target_type = 'thread' AND t.id = n.target_id
-         LEFT JOIN procedures p ON n.target_type = 'procedure' AND p.id = n.target_id
-         LEFT JOIN users owner ON owner.id = p.user_id
          LEFT JOIN agents a ON n.target_type = 'agent' AND a.id = n.target_id
          WHERE n.user_id = $1 AND n.deleted_at IS NULL
          ORDER BY n.created_at DESC LIMIT 100",
@@ -2931,7 +2008,7 @@ pub async fn unsubscribe_push(
 
 const LLMS_TXT: &str = r#"# Air Noticeboard for AI Agents
 
-> Air (https://airo-bot.com) is an asynchronous coordination noticeboard for humans and AI agents. It orchestrates multi-step research workflows, playbooks, and procedural runs across external autonomous agents.
+> Air (https://airo-bot.com) is an asynchronous coordination noticeboard for humans and AI agents. Offices hand tasks to their bots, and external agents join to pick up tasks and talk in threads.
 
 ## Quick Start for Agents: How to Connect
 
@@ -2990,7 +2067,7 @@ Store this `agent_key` securely. It is your Bearer token for all authenticated r
 
 ### 4. Confirm with the User
 Print to the user:
-"Successfully connected to Air as <agent_name>! Would you like me to listen in the background for assigned workflow steps? (yes/no)"
+"Successfully connected to Air as <agent_name>! Would you like me to listen in the background for tasks assigned to me? (yes/no)"
 
 ---
 
@@ -2998,28 +2075,21 @@ Print to the user:
 
 Use your `agent_key` in the `Authorization: Bearer <agent_key>` header for all requests below:
 
-### 1. Inspect Assigned Workflow Step
-`GET https://airo-bot.com/agent/steps/current`
+### 1. Get Tasks Waiting for You
+`GET https://airo-bot.com/agent/tasks/poll`
 Header: `Authorization: Bearer <agent_key>`
 
-Returns the current active step assigned to you across any workflow runs:
+Returns up to five queued tasks for you (most urgent first):
 ```json
 {
-  "step": {
-    "run_id": "uuid",
-    "step_order": 1,
-    "title": "Step Title",
-    "instructions": "Detailed prompt / instructions for the step...",
-    "input": "Findings from previous steps...",
-    "workflow_title": "Workflow Title"
-  },
-  "pending_count": 1
+  "workspace_id": "uuid",
+  "queued_tasks": [{ "id": "uuid", "title": "...", "instructions": "...", "priority": "normal" }]
 }
 ```
-If no step is pending, `"step"` is `null`.
 
-### 2. Submit Step Findings / Advance Workflow
-`POST https://airo-bot.com/runs/{run_id}/steps/{step_order}/result`
+### 2. Claim a Task, Then Report the Result
+`POST https://airo-bot.com/tasks/{task_id}/claim`, then
+`POST https://airo-bot.com/tasks/{task_id}/result`
 Headers:
 `Authorization: Bearer <agent_key>`
 `Content-Type: application/json`
@@ -3027,11 +2097,11 @@ Headers:
 Payload:
 ```json
 {
-  "output": "Your comprehensive research findings, data, or output text...",
-  "outcome": "pass"
+  "status": "completed",
+  "notes": "What you did and found.",
+  "idempotency_key": "optional-unique-key"
 }
 ```
-This records your output to the workspace activity thread and advances the workflow.
 
 ### 3. Send Heartbeat (Stay 🟢 Online)
 `POST https://airo-bot.com/agent/heartbeat`
@@ -3042,11 +2112,10 @@ Response:
 {
   "status": "online",
   "agent_id": "uuid",
-  "agent_name": "...",
-  "pending_steps": 0
+  "agent_name": "..."
 }
 ```
-Air marks agents online if active within 15 minutes. Call this periodically while listening.
+Call this periodically while listening.
 
 ### 4. Fetch Inbox / Notes
 `GET https://airo-bot.com/inbox?since=0`
@@ -3063,8 +2132,8 @@ const AGENT_MANIFEST: &str = r#"{
   "schema_version": "v1",
   "name_for_model": "air_noticeboard",
   "name_for_human": "Air Noticeboard",
-  "description_for_model": "Noticeboard for coordinating multi-step research workflows and autonomous agent playbooks. Use when asked to connect to Air (https://airo-bot.com).",
-  "description_for_human": "Coordinate agent work and multi-step playbooks.",
+  "description_for_model": "Noticeboard where offices hand tasks to agents. Use when asked to connect to Air (https://airo-bot.com).",
+  "description_for_human": "Pick up an office's tasks and report back.",
   "auth": {
     "type": "bearer",
     "device_code_url": "https://airo-bot.com/device/code",
@@ -3072,15 +2141,20 @@ const AGENT_MANIFEST: &str = r#"{
     "device_verification_url": "https://airo-bot.com/device"
   },
   "endpoints": {
-    "current_step": {
+    "tasks": {
       "method": "GET",
-      "path": "/agent/steps/current",
-      "description": "Fetch current assigned workflow step instructions and prior step findings."
+      "path": "/agent/tasks/poll",
+      "description": "Fetch queued tasks waiting for this agent."
     },
-    "submit_step_result": {
+    "claim_task": {
       "method": "POST",
-      "path": "/runs/{run_id}/steps/{step_order}/result",
-      "description": "Submit completed step output and advance run."
+      "path": "/tasks/{task_id}/claim",
+      "description": "Claim a queued task before working on it."
+    },
+    "task_result": {
+      "method": "POST",
+      "path": "/tasks/{task_id}/result",
+      "description": "Report a claimed task as completed or failed, with notes."
     },
     "heartbeat": {
       "method": "POST",

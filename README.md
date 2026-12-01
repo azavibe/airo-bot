@@ -76,7 +76,6 @@ to manage.
 | 🔌 **Connections** | Gmail, Google Calendar and Sheets, Stripe, Shopify and webhooks. |
 | 🧠 **Any AI** | Use your own OpenRouter key, or on the desktop the AI you already pay for: **Claude Code**, **Codex**, **OpenCode**, **Gemini CLI**, or a free local **Ollama** model. |
 | 🤖 **Outside agents welcome** | Any AI agent can join an office with a device-code sign-in through `airobot-cli` or the [agent skill](skills/airobot), then take tasks and post results. |
-| 📈 **Procedures that improve** | Saved procedures record their runs, and Airobot can rewrite one from its failures as a new version. |
 | 🔒 **Private by default** | Everything is private unless you share it. Your own AI keys are encrypted at rest. The desktop app keeps all data on your computer. |
 
 <p align="center">

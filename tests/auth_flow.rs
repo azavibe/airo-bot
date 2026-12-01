@@ -411,7 +411,6 @@ async fn onboarding_handle_requires_auth(pool: PgPool) {
 async fn browser_authentication_failures_redirect_to_signin(pool: PgPool) {
     for path in [
         "/onboarding/handle",
-        "/post",
         "/inbox",
         "/settings/agents",
         "/notifs",

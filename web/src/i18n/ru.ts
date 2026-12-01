@@ -134,8 +134,6 @@ const words: Dictionary = {
   "Paid work is stopped until you raise it or the 1st.": "Платная работа остановлена, пока вы не поднимете лимит или до 1-го числа.",
   "Click to change the cap.": "Нажмите, чтобы изменить лимит.",
   "Spent this month. Click to set a monthly cap.": "Потрачено в этом месяце. Нажмите, чтобы задать месячный лимит.",
-  "/ {cap} this month": "/ {cap} в этом месяце",
-  "credits this month": "кредитов в этом месяце",
   "Cap reached": "Лимит исчерпан",
   "Run: let this office's bots work again": "Запустить: боты офиса снова работают",
   "Stop: this office's bots start no new work": "Остановить: боты офиса не берут новую работу",
@@ -202,7 +200,6 @@ const words: Dictionary = {
   "put through": "переведён",
   "Chats": "Чаты",
   "Bot settings": "Настройки бота",
-  "Workflows": "Процессы",
   "Offices": "Офисы",
   "Go to": "Перейти",
   "Group chat · 1 room": "Общий чат · 1 комната",
@@ -211,7 +208,6 @@ const words: Dictionary = {
   "Connections": "Подключения",
   "Devices": "Устройства",
   "Settings": "Настройки",
-  "Search rooms, bots, apps and workflows": "Поиск комнат, ботов, приложений и процессов",
   "Search": "Поиск",
   "Nothing matches “{query}”.": "По запросу «{query}» ничего не найдено.",
   "Updates": "Обновления",
@@ -448,7 +444,6 @@ const words: Dictionary = {
   "Ask {name} anything…": "Спросите {name} о чём угодно…",
   "Tap a reply, or write your own…": "Выберите ответ или напишите свой…",
   "Quick replies": "Быстрые ответы",
-  "Added to your playbooks. Make it yours, then run it.": "Добавлено в ваши сценарии. Настройте его под себя и запустите.",
   "Airobot Cloud": "Airobot Cloud",
   "Airobot restarts by itself when the update is installed.": "Airobot перезапустится сам, когда обновление установится.",
   "Bots keep working while this computer is off": "Боты работают, даже когда этот компьютер выключен",
@@ -501,7 +496,10 @@ const words: Dictionary = {
   "PDF, Word, text, CSV or HTML. Your bots can read them.": "PDF, Word, текст, CSV или HTML. Ваши боты смогут их прочитать.",
   "Remove {name}": "Убрать {name}",
   "Set up your office first.": "Сначала настройте свой офис.",
-  "Up to {n} files go with one message.": "К одному сообщению — до {n} файлов."
+  "Up to {n} files go with one message.": "К одному сообщению — до {n} файлов.",
+  "Search rooms, bots and apps": "Поиск комнат, ботов и приложений",
+  "{spent}/{cap} cr/mo": "{spent}/{cap} кр/мес",
+  "{spent} cr/mo": "{spent} кр/мес"
 };
 
 export default words;

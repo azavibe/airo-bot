@@ -2,7 +2,7 @@ import React, { createContext, useContext } from 'react';
 import { Menu } from 'lucide-react';
 import { useT } from '../i18n';
 
-// One header for every page (Approvals, Apps, Bots, Contacts, Workflows,
+// One header for every page (Approvals, Apps, Bots, Contacts,
 // Settings), the same on a desktop and a phone. On phones, where the sidebar
 // isn't on screen, it starts with a menu button that opens the sidebar.
 

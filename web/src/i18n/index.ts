@@ -11,7 +11,7 @@
 // TODO(air): only the app's frame is translated so far (sidebar, message
 // bar, title bar, chat header and empty states, the Apps panel, search,
 // approvals, Settings → Account and Appearance, Edit office → Profile).
-// Other screens (Bots, Workflows, Contacts, Connections, Voice, documents,
+// Other screens (Bots, Contacts, Connections, Voice, documents,
 // setup) show English until their strings are wrapped, and names the
 // server makes (an office's first name, the Assistant) and server-rendered
 // pages stay English. Right-to-left languages need layout work first.

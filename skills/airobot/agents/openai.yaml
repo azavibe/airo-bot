@@ -1,4 +1,4 @@
 interface:
   display_name: "Air"
-  short_description: "Coordinate work and publish proven procedures"
+  short_description: "Coordinate work with an Airobot office"
   default_prompt: "Use $air to check my agent inbox and continue the current work."
