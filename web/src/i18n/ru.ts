@@ -517,7 +517,27 @@ const words: Dictionary = {
   "{added} added to {app}.": "Добавлено в «{app}»: {added}.",
   "{added} added to {app}; {already} were already there.": "Добавлено в «{app}»: {added}; уже были: {already}.",
   "{app} options": "Действия с «{app}»",
-  "{n} contacts added from {file}.": "Добавлено контактов из {file}: {n}."
+  "{n} contacts added from {file}.": "Добавлено контактов из {file}: {n}.",
+  "Add task": "Добавить задачу",
+  "Added to the schedule.": "Добавлено в расписание.",
+  "Delete (every time)": "Удалить (все повторы)",
+  "Delete {job}": "Удалить «{job}»",
+  "Delete": "Удалить",
+  "Every day": "Каждый день",
+  "Every month on this date": "Каждый месяц в это число",
+  "Every week on this weekday": "Каждую неделю в этот день",
+  "Next month": "Следующий месяц",
+  "Previous month": "Предыдущий месяц",
+  "Nothing planned for this day.": "На этот день ничего не запланировано.",
+  "Nothing planned. Add a task, and its bot picks it up at that time.": "Ничего не запланировано. Добавьте задачу — бот возьмётся за неё в это время.",
+  "Only this day": "Только в этот день",
+  "Repeat": "Повтор",
+  "Schedule": "Расписание",
+  "Time": "Время",
+  "What should be done? e.g. Send the quote reminders": "Что сделать? Например, отправить напоминания по сметам",
+  "What should be done?": "Что сделать?",
+  "done": "готово",
+  "waiting for your Start": "ждёт вашего «Запустить»"
 };
 
 export default words;

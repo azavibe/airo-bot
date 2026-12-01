@@ -11,7 +11,7 @@ interface Schedule {
   id: string;
   job: string;
   when: string;
-  status: 'proposed' | 'active' | 'stopped';
+  status: 'proposed' | 'active' | 'stopped' | 'done';
   source: 'owner' | 'bot';
   last_run_at: string | null;
 }
@@ -151,10 +151,16 @@ export const BotSchedulesPanel: React.FC<{ botId: string; office: Office | null 
           {list.map((s) => (
             <li key={s.id} className="flex items-start gap-2">
               <div className="flex-1 min-w-0">
-                <div className={`text-[12.5px] ${s.status === 'stopped' ? 'text-neutral-500' : 'text-neutral-100'}`}>{s.job}</div>
+                <div className={`text-[12.5px] ${s.status === 'stopped' || s.status === 'done' ? 'text-neutral-500' : 'text-neutral-100'}`}>{s.job}</div>
                 <div className="text-[11px] text-neutral-500">
                   {s.when}
-                  {s.status === 'proposed' ? ' · waiting for your Start' : s.status === 'stopped' ? ' · stopped' : ''}
+                  {s.status === 'proposed'
+                    ? ' · waiting for your Start'
+                    : s.status === 'stopped'
+                      ? ' · stopped'
+                      : s.status === 'done'
+                        ? ' · done'
+                        : ''}
                   {s.last_run_at ? ` · last ran ${new Date(s.last_run_at).toLocaleDateString()}` : ''}
                 </div>
               </div>
@@ -162,7 +168,7 @@ export const BotSchedulesPanel: React.FC<{ botId: string; office: Office | null 
                 <button type="button" disabled={busy} onClick={() => void setStatus(s, 'stopped')} className="text-[12px] text-neutral-300 hover:text-white px-1.5">
                   Stop
                 </button>
-              ) : (
+              ) : s.status === 'done' ? null : (
                 <button type="button" disabled={busy} onClick={() => void setStatus(s, 'active')} className="text-[12px] text-accent font-medium px-1.5">
                   Start
                 </button>

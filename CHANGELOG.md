@@ -9,6 +9,12 @@ app and the desktop app share one version number. A release is tagged
 
 
 ### Added
+- **Schedule**, beside Apps and Approvals: a month calendar of what the
+  office's bots will do (their repeating jobs and tasks set for a date).
+  Pick a day to see its tasks, or add one: what to do, which bot, the time,
+  and whether it repeats (only that day, every day, every week on that
+  weekday, every month on that date). The bot picks it up at that time in
+  its room, as one of its jobs, and a one-time task is done after.
 - Apps are cards. The Apps page and the Apps tab beside the chat show each
   app as a card with its own coloured icon and how many records it holds;
   a card opens the app, and the arrow goes back to all apps. Right-click a
