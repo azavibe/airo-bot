@@ -537,7 +537,9 @@ const words: Dictionary = {
   "What should be done? e.g. Send the quote reminders": "Que faut-il faire ? ex. envoyer les relances de devis",
   "What should be done?": "Que faut-il faire ?",
   "done": "fait",
-  "waiting for your Start": "attend votre Démarrer"
+  "waiting for your Start": "attend votre Démarrer",
+  "Improve the team…": "Améliorer l’équipe…",
+  "The Architect is reviewing the team. Its proposals will wait for your OK in Approvals.": "L’Architecte examine l’équipe. Ses propositions attendront votre accord dans Approbations."
 };
 
 export default words;

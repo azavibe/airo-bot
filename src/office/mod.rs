@@ -9,6 +9,7 @@ pub mod documents;
 pub mod fsm_dispatcher;
 pub mod goals;
 pub mod group;
+pub mod improve;
 pub mod kickoff;
 pub mod language;
 pub mod memory;

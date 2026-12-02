@@ -1540,7 +1540,14 @@ pub async fn decide_approval(
             .bind(approval.id)
             .fetch_one(&state.pool)
             .await?;
-    if record_change.is_some() {
+    // An improvement the Architect proposed: added to the bot's character,
+    // or dropped; its job ends there.
+    let improvement =
+        crate::office::improve::finish(&state.pool, approval.id, is_approve, edited.as_ref())
+            .await?;
+    if improvement {
+        // Done in `improve::finish`.
+    } else if record_change.is_some() {
         crate::office::records::finish_record_change(
             &state,
             approval.id,

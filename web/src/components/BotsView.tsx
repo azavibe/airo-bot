@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Agent, Office, WorkspaceWallet } from '../types';
-import { Zap, Copy, Check, Plus, Search, ArrowLeft, Building2, Cpu, Bot as BotIcon } from 'lucide-react';
+import { Zap, Copy, Check, Plus, Search, ArrowLeft, Building2, Cpu, Bot as BotIcon, Sparkles } from 'lucide-react';
 import { BotAvatar } from './BotAvatar';
 import { HeaderButton, PageHeader } from './PageHeader';
 import { RowMenu, RowMenuItem, useContextMenu } from './RowMenu';
@@ -33,6 +33,8 @@ interface BotsViewProps {
   /** Answers with web access used today and the daily allowance. */
   webUsage?: { today: number; limit: number } | null;
   bottomDock?: React.ReactNode;
+  /** Has the Architect review the team and propose improvements. */
+  onImprove?: () => void;
 }
 
 export const BotsView: React.FC<BotsViewProps> = ({
@@ -52,6 +54,7 @@ export const BotsView: React.FC<BotsViewProps> = ({
   localEngine,
   webUsage,
   bottomDock,
+  onImprove,
 }) => {
   const [query, setQuery] = useState('');
   const [deviceCode, setDeviceCode] = useState('');
@@ -284,8 +287,22 @@ export const BotsView: React.FC<BotsViewProps> = ({
         title="Bots"
         description="The bots that run your offices: who they are, what they use and what they spend."
         actions={
-          onNewBot &&
-          !isGuest && <HeaderButton primary icon={<Plus className="w-3.5 h-3.5 stroke-[2.5]" />} label="New bot" onClick={onNewBot} />
+          !isGuest && (
+            <>
+              {onImprove && (
+                <HeaderButton
+                  compact
+                  icon={<Sparkles className="w-3.5 h-3.5" />}
+                  label="Improve the team"
+                  title="The Architect reviews how the bots worked and proposes changes; each waits for your OK"
+                  onClick={onImprove}
+                />
+              )}
+              {onNewBot && (
+                <HeaderButton primary icon={<Plus className="w-3.5 h-3.5 stroke-[2.5]" />} label="New bot" onClick={onNewBot} />
+              )}
+            </>
+          )
         }
       />
 
