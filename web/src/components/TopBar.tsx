@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Minus, Square, Copy, X, ListChecks, PanelLeftClose, PanelLeftOpen, Plus, Search } from 'lucide-react';
+import { Minus, Square, Copy, X, ListChecks, PanelLeftClose, PanelLeftOpen, Plus, Search, Menu } from 'lucide-react';
 import { UpdateButton } from './UpdateButton';
 import { useT } from '../i18n';
 
@@ -42,6 +42,8 @@ interface TopBarProps {
   onToggleSidebar?: () => void;
   onNewOffice?: () => void;
   onOpenSearch?: () => void;
+  /** On a phone: opens the sidebar (offices, rooms, pages) as a drawer. */
+  onOpenMenu?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -52,6 +54,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleSidebar,
   onNewOffice,
   onOpenSearch,
+  onOpenMenu,
 }) => {
   const [win] = useState(currentWindow);
   const [maximized, setMaximized] = useState(false);
@@ -88,9 +91,19 @@ export const TopBar: React.FC<TopBarProps> = ({
     >
       <div
         data-tauri-drag-region
-        className="flex items-center gap-1 min-w-0 pr-1"
-        style={{ paddingLeft: lights ? 76 : 16, width: overSidebar, minWidth: overSidebar ? undefined : 'max-content' }}
+        className={`flex items-center gap-1 min-w-0 pr-1 md:w-[var(--over-sidebar)] ${lights ? '' : 'pl-3 md:pl-4'}`}
+        style={
+          {
+            paddingLeft: lights ? 76 : undefined,
+            '--over-sidebar': overSidebar,
+          } as React.CSSProperties
+        }
       >
+        {onOpenMenu && (
+          <button type="button" onClick={onOpenMenu} className={`${iconButton} md:hidden -ml-1 mr-0.5`} title={t('Menu')} aria-label={t('Menu')}>
+            <Menu className="w-[18px] h-[18px]" />
+          </button>
+        )}
         {!lights && (
           <img src="/assets/airobot-logo.svg" alt="" className="w-4 h-4 opacity-80 pointer-events-none" draggable={false} />
         )}
@@ -120,7 +133,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onToggleSidebar}
-            className={iconButton}
+            className={`${iconButton} hidden md:flex`}
             title={sidebarCollapsed ? t('Show the sidebar') : t('Shrink the sidebar to icons')}
             aria-label={sidebarCollapsed ? t('Show the sidebar') : t('Shrink the sidebar to icons')}
           >

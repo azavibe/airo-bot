@@ -326,22 +326,28 @@ pub async fn agent_stats(
         String,
         chrono::DateTime<chrono::Utc>,
         i64,
+        Option<chrono::DateTime<chrono::Utc>>,
     );
+    // Its scheduled office tasks first (soonest first), then what it did.
     let work: Vec<WorkRow> = sqlx::query_as(
         "SELECT t.id, t.title, t.outcome, t.outcome_note, t.status, t.executor, t.created_at,
                 (CASE WHEN t.executor = 'chat' AND jsonb_typeof(t.payload->'credits') = 'number'
                       THEN (t.payload->>'credits')::numeric::bigint ELSE 0 END
                  + COALESCE((SELECT SUM(l.credits_charged) FROM credit_ledger l WHERE l.task_id = t.id), 0)
-                )::bigint
+                )::bigint,
+                CASE WHEN t.status = 'scheduled' THEN t.wake_at END
          FROM tasks t
          WHERE t.assigned_agent_id = $1 AND t.deleted_at IS NULL
-         ORDER BY t.created_at DESC LIMIT 10",
+         ORDER BY (t.status = 'scheduled') DESC,
+                  CASE WHEN t.status = 'scheduled' THEN t.wake_at END ASC,
+                  t.created_at DESC
+         LIMIT 12",
     )
     .bind(agent_id)
     .fetch_all(&state.pool)
     .await?;
     Ok(Json(json!({
-        "recent_work": work.into_iter().map(|(id, title, outcome, note, status, executor, at, credits)| json!({
+        "recent_work": work.into_iter().map(|(id, title, outcome, note, status, executor, at, credits, due)| json!({
             "id": id,
             "title": title,
             "outcome": outcome,
@@ -350,6 +356,7 @@ pub async fn agent_stats(
             "executor": executor,
             "created_at": at,
             "credits": credits,
+            "scheduled_for": due,
         })).collect::<Vec<_>>(),
         "month_spent": month_spent,
         "month_calls": month_calls,

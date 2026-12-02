@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   Plus,
-  Search,
   X,
   Settings,
   ListChecks,
@@ -380,36 +379,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside className="w-full h-full flex flex-col text-neutral-300 overflow-hidden select-none">
       {contextMenu.menu}
       <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-3 pb-3">
-        {/* On a phone (the drawer), New office and Search; on wider screens
-            they are in the bar across the top. */}
+        {/* On a phone (the drawer): a way to close it. New office and Search
+            are in the bar across the top. */}
         {onCloseMobile ? (
-          <>
-            <div className="h-14 flex items-center gap-1">
-              <button onClick={onNewOffice} className={`${rowClass(false)} !text-white flex-1`}>
-                <span className="w-5 h-5 -ml-0.5 rounded-full bg-accent text-accent-fg flex items-center justify-center flex-shrink-0">
-                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                </span>
-                {tr('New office')}
-              </button>
-              <button
-                onClick={onCloseMobile}
-                aria-label={tr('Close menu')}
-                className="md:hidden w-9 h-9 rounded-xl flex items-center justify-center hover:bg-white/10 text-neutral-400"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+          <div className="h-12 flex items-center justify-end">
             <button
-              onClick={() => {
-                onOpenSearch();
-                onCloseMobile();
-              }}
-              className={rowClass(false)}
+              onClick={onCloseMobile}
+              aria-label={tr('Close menu')}
+              className="md:hidden w-9 h-9 rounded-xl flex items-center justify-center hover:bg-white/10 text-neutral-400"
             >
-              <Search className="w-4 h-4" />
-              <span className="flex-1 text-left">{tr('Search')}</span>
+              <X className="w-4 h-4" />
             </button>
-          </>
+          </div>
         ) : (
           <div className="h-2.5" aria-hidden="true" />
         )}

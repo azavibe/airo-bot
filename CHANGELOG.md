@@ -104,6 +104,11 @@ app and the desktop app share one version number. A release is tagged
   and saving again replaces it.
 
 ### Changed
+- A task set for a date on the Schedule is an office task of its bot: it
+  shows in that bot's work as scheduled from the start, runs at its time,
+  and ends there with its outcome. Each bot can have 30 waiting.
+- The bar across the top is on phones too, with a menu button that opens
+  the sidebar; pages no longer have their own menu button.
 - One bar across the top, the same on the web and in the desktop app: the
   logo, **New office** (+), **Search** and the sidebar toggle over the
   sidebar, and Approvals (with how many wait) on the right. The sidebar

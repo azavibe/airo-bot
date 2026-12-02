@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Hand, Loader2, MinusCircle, XCircle, Circle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Hand, Loader2, MinusCircle, XCircle, Circle, CalendarClock } from 'lucide-react';
 import { formatCredits, timeAgo } from '../utils/format';
 
 // A bot's recent jobs, each with the outcome it reported honestly (done,
@@ -15,6 +15,8 @@ interface Work {
   status: string;
   created_at: string;
   credits: number;
+  /** An office task set for a time on the Schedule, still to do. */
+  scheduled_for?: string | null;
 }
 
 const OUTCOMES: Record<string, { label: string; icon: React.ElementType; tone: string }> = {
@@ -46,7 +48,7 @@ export const BotWorkPanel: React.FC<{ botId: string; localMode: boolean }> = ({ 
 
   return (
     <div className="glass-card p-4 space-y-2.5 border-white/10">
-      <div className="text-xs font-semibold text-white">Recent work</div>
+      <div className="text-xs font-semibold text-white">Tasks and recent work</div>
       {error && <p className="text-[11px] text-red-300">{error}</p>}
       {!work && !error && (
         <div className="text-[11px] text-neutral-500 flex items-center gap-1.5">
@@ -59,12 +61,24 @@ export const BotWorkPanel: React.FC<{ botId: string; localMode: boolean }> = ({ 
       <ul className="space-y-2">
         {work?.map((w) => {
           const o = w.outcome ? OUTCOMES[w.outcome] : null;
-          const Icon = o?.icon ?? Circle;
+          const Icon = w.scheduled_for ? CalendarClock : o?.icon ?? Circle;
           return (
             <li key={w.id} className="flex items-start gap-2.5">
               <Icon className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${o?.tone ?? 'text-neutral-500'}`} aria-hidden="true" />
               <div className="min-w-0 flex-1">
                 <div className="text-[12.5px] text-neutral-100 leading-snug line-clamp-2">{w.title}</div>
+                {w.scheduled_for ? (
+                <div className="text-[11px] text-sky-300">
+                  Scheduled ·{' '}
+                  {new Date(w.scheduled_for).toLocaleString(undefined, {
+                    weekday: 'short',
+                    day: 'numeric',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </div>
+                ) : (
                 <div className="text-[11px] text-neutral-500">
                   <span className={o ? o.tone : ''}>{o ? o.label : w.status === 'running' ? 'Working' : 'No outcome given'}</span>
                   {w.outcome_note ? <span className="text-neutral-400">: {w.outcome_note}</span> : null}
@@ -72,6 +86,7 @@ export const BotWorkPanel: React.FC<{ botId: string; localMode: boolean }> = ({ 
                   {timeAgo(w.created_at)}
                   {!localMode && w.credits > 0 ? ` · ${formatCredits(w.credits)} credits` : ''}
                 </div>
+                )}
               </div>
             </li>
           );

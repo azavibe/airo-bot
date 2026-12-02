@@ -133,6 +133,7 @@ pub fn title_of(task_line: &str) -> String {
 
 /// Keeps a finished chat job as a `tasks` row with its outcome. Best
 /// effort: a failure is logged, never shown.
+#[allow(clippy::too_many_arguments)]
 pub async fn record_job(
     pool: &PgPool,
     thread_id: Uuid,
@@ -141,8 +142,31 @@ pub async fn record_job(
     outcome: Option<Outcome>,
     note: &str,
     credits: i64,
+    existing: Option<Uuid>,
 ) {
     let failed = matches!(outcome, Some(Outcome::Failed));
+    // An office task the bot was doing (a scheduled one) ends with this
+    // outcome, rather than a second record of the same job.
+    if let Some(task) = existing {
+        let result = sqlx::query(
+            "UPDATE tasks SET status = $2, fsm_state = $3, outcome = $4, outcome_note = $5,
+                    payload = payload || jsonb_build_object('credits', $6::bigint),
+                    updated_at = now()
+             WHERE id = $1",
+        )
+        .bind(task)
+        .bind(if failed { "failed" } else { "completed" })
+        .bind(if failed { "FAILED" } else { "COMPLETED" })
+        .bind(outcome.map(Outcome::as_str))
+        .bind((!note.is_empty()).then_some(note))
+        .bind(credits)
+        .execute(pool)
+        .await;
+        if let Err(error) = result {
+            tracing::warn!(?error, %task, "could not finish a scheduled task");
+        }
+        return;
+    }
     let result = sqlx::query(
         "INSERT INTO tasks (
             workspace_id, thread_id, title, status, payload, created_by_actor_type,

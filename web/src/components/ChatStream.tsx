@@ -1,6 +1,5 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { Zap, X, Play, Square } from 'lucide-react';
-import { MobileMenuButton } from './PageHeader';
 import { GUEST_EXAMPLES, GuestActions, OpenAuth } from './GuestWelcome';
 
 import { Thread, Note, Agent, NoteAction, OfficeApp } from '../types';
@@ -294,7 +293,6 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
       {/* Room header: the room, and who answers here with which AI */}
       <div className="panel-header justify-between gap-2 sm:gap-3 px-4 sm:px-5 border-b border-white/[0.08]">
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <MobileMenuButton />
           {thread && !isGroup && roomBots.length > 0 && (
             <span className="flex -space-x-1.5 flex-shrink-0" aria-hidden="true">
               {roomBots.slice(0, 3).map(({ agent }) => (
