@@ -1930,6 +1930,9 @@ async fn deliver_reply(
         };
         (body, Some(serde_json::Value::Array(all)))
     };
+    // Improvements the Architect proposed (`IMPROVE @bot: rule` lines) wait
+    // as approvals; the message says so.
+    let (body, _) = crate::office::improve::apply(pool, thread_id, architect.id, &body).await;
     let (body, actions) = if about.is_empty() {
         (body, actions)
     } else {

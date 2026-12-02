@@ -413,6 +413,7 @@ pub fn app(state: AppState) -> Router {
             get(office::access::get_access).put(office::access::set_access),
         )
         .route("/agents/{id}/stats", get(office::spend::agent_stats))
+        .route("/api/offices/{id}/improve", post(office::improve::improve))
         .route(
             "/api/offices/{id}/schedule",
             get(office::recurring::office_schedule).post(office::recurring::create_office_task),

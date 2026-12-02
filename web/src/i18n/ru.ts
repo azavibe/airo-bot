@@ -537,7 +537,9 @@ const words: Dictionary = {
   "What should be done? e.g. Send the quote reminders": "Что сделать? Например, отправить напоминания по сметам",
   "What should be done?": "Что сделать?",
   "done": "готово",
-  "waiting for your Start": "ждёт вашего «Запустить»"
+  "waiting for your Start": "ждёт вашего «Запустить»",
+  "Improve the team…": "Улучшить команду…",
+  "The Architect is reviewing the team. Its proposals will wait for your OK in Approvals.": "Архитектор изучает работу команды. Его предложения будут ждать вашего «ОК» в разделе «Одобрения»."
 };
 
 export default words;

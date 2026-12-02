@@ -52,6 +52,8 @@ interface SidebarProps {
   /** Name, business, website, focus, goal and daily plan in one dialog;
    *  `memory` opens it on the office's memory. */
   onEditOffice: (office: Office, tab?: EditOfficeTab) => void;
+  /** The Architect reviews the team and proposes improvements. */
+  onImproveOffice?: (office: Office) => void;
   onRenameRoom: (thread: Thread) => void;
   onDeleteRoom: (thread: Thread) => void;
   onArchiveRoom: (thread: Thread) => void;
@@ -154,6 +156,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleDailyPlan,
   onDeleteOffice,
   onEditOffice,
+  onImproveOffice,
   onRenameRoom,
   onDeleteRoom,
   onArchiveRoom,
@@ -183,6 +186,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { label: tr('Memory…'), onSelect: () => onEditOffice(office, 'memory') },
     { label: tr('Documents…'), onSelect: () => onEditOffice(office, 'documents') },
     ...(localMode ? [] : [{ label: tr('Team…'), onSelect: () => onEditOffice(office, 'team') }]),
+    ...(onImproveOffice ? [{ label: tr('Improve the team…'), onSelect: () => onImproveOffice(office) }] : []),
     { label: tr('New bot'), onSelect: () => onNewBot(office) },
     { label: tr('New room'), onSelect: () => onNewRoom(office) },
     { label: tr('Set up for a business'), onSelect: () => onSetUpOffice(office) },

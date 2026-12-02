@@ -9,6 +9,12 @@ app and the desktop app share one version number. A release is tagged
 
 
 ### Added
+- **Improve the team** (the office's menu, or the Bots page): the
+  Architect looks at how the office worked (what you corrected, what you
+  turned down, how the bots' jobs ended, and each bot's character) and
+  proposes at most three changes, each a rule for one bot and why. Each
+  waits in Approvals; only what you approve is added to that bot's
+  character. It replaces the workflows' "Improve".
 - **Schedule**, beside Apps and Approvals: a month calendar of what the
   office's bots will do (their repeating jobs and tasks set for a date).
   Pick a day to see its tasks, or add one: what to do, which bot, the time,

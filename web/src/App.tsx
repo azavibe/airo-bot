@@ -1461,6 +1461,19 @@ export const App: React.FC = () => {
     appsOfficeRef.current = appsOfficeId;
     if (appsOfficeId) loadApps();
   }, [appsOfficeId, loadApps]);
+  /** The Architect reviews the office's team in its group chat and
+   *  proposes improvements, each waiting in Approvals. */
+  const improveOffice = async (office: Office) => {
+    try {
+      const data = await postJson(`/api/offices/${office.id}/improve`, { idempotency_key: newKey() });
+      if (data?.thread_id) selectRoom(data.thread_id);
+      handleTabChange('chat');
+      showOk(tr('The Architect is reviewing the team. Its proposals will wait for your OK in Approvals.'));
+    } catch (err) {
+      showError(err instanceof Error ? err.message : tr('That did not work. Please try again.'));
+    }
+  };
+
   const openOffice = (office: Office) => {
     const chat = threads.find((t) => t.workspace_id === office.id && t.kind === 'office');
     if (chat) {
@@ -1597,6 +1610,7 @@ export const App: React.FC = () => {
     onRenameRoom: (thread: Thread) => setDialog({ kind: 'renameRoom', thread }),
     onDeleteRoom: (thread: Thread) => setDialog({ kind: 'deleteRoom', thread }),
     onEditOffice: (office: Office, tab?: EditOfficeTab) => setDialog({ kind: 'editOffice', office, tab }),
+    onImproveOffice: (office: Office) => void improveOffice(office),
     onArchiveRoom: (thread: Thread) => setRoomArchived(thread, true),
     onUnarchiveRoom: (thread: Thread) => setRoomArchived(thread, false),
     agents,
@@ -1941,6 +1955,11 @@ export const App: React.FC = () => {
                       : null
                   }
                   bottomDock={dockElement}
+                  onImprove={
+                    isGuest || !appsOffice || appsOffice.role !== 'owner'
+                      ? undefined
+                      : () => void improveOffice(appsOffice)
+                  }
                 />
                 )}
               </Suspense>
