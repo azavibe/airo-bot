@@ -25,6 +25,10 @@ interface Item {
   when: string;
   last_run_at: string | null;
   created_at: string;
+  /** `task`: an office task of the bot, set for that date; `job`: one it repeats. */
+  kind?: 'task' | 'job';
+  /** A task's own status (scheduled, running, completed, failed). */
+  task_status?: string;
 }
 
 const call = async (url: string, method = 'GET', body?: unknown): Promise<any> => {
@@ -336,10 +340,15 @@ export const SchedulePanel: React.FC<{
                     </span>
                   )}
                   {item.status === 'proposed' && <span>· {t('waiting for your Start')}</span>}
-                  {item.status === 'done' && <span>· {t('done')}</span>}
+                  {item.task_status === 'running' && <span>· {t('working on it')}</span>}
+                  {item.task_status === 'failed' ? (
+                    <span>· {t('failed')}</span>
+                  ) : (
+                    item.status === 'done' && <span>· {t('done')}</span>
+                  )}
                 </div>
               </div>
-              {canEdit && (
+              {canEdit && item.status !== 'done' && item.task_status !== 'running' && (
                 <button
                   type="button"
                   onClick={() => void remove(item)}

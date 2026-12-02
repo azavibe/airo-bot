@@ -539,7 +539,9 @@ const words: Dictionary = {
   "done": "feito",
   "waiting for your Start": "aguarda seu Iniciar",
   "Improve the team…": "Melhorar a equipe…",
-  "The Architect is reviewing the team. Its proposals will wait for your OK in Approvals.": "O Arquiteto está revisando a equipe. As propostas vão esperar seu OK em Aprovações."
+  "The Architect is reviewing the team. Its proposals will wait for your OK in Approvals.": "O Arquiteto está revisando a equipe. As propostas vão esperar seu OK em Aprovações.",
+  "failed": "falhou",
+  "working on it": "em andamento"
 };
 
 export default words;

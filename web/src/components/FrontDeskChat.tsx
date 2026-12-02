@@ -3,7 +3,6 @@ import { ThumbsUp, ThumbsDown, ArrowRight, X, Volume2, VolumeX } from 'lucide-re
 import { msg, useLanguage, useT } from '../i18n';
 import { loadVoiceSettings, speak, speaker, stopSpeaking, voice, VOCA_MODEL } from '../utils/voice';
 import { Markdown } from '../utils/markdown';
-import { MobileMenuButton } from './PageHeader';
 import { AiroFace, AiroMood } from './AiroFace';
 import { OpenAuth } from './GuestWelcome';
 import type { DeskChip, DeskSetup, FrontDesk } from '../state/frontDesk';
@@ -72,7 +71,6 @@ export const FrontDeskChat: React.FC<{
     <div className="w-full h-full flex flex-col overflow-hidden">
       <div className="panel-header justify-between gap-2 sm:gap-3 px-4 sm:px-5 border-b border-white/[0.08]">
         <div className="flex items-center gap-2 min-w-0">
-          <MobileMenuButton />
           {started && <AiroFace mood={mood} size={34} />}
           <h2 className="text-[15px] font-semibold text-white tracking-tight truncate">{desk.name}</h2>
           <span className="text-[10px] uppercase tracking-wider text-neutral-500 border border-white/10 rounded-full px-2 py-0.5">

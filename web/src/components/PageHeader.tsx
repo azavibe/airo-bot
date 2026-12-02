@@ -1,31 +1,8 @@
-import React, { createContext, useContext } from 'react';
-import { Menu } from 'lucide-react';
-import { useT } from '../i18n';
+import React from 'react';
 
 // One header for every page (Approvals, Apps, Bots, Contacts,
-// Settings), the same on a desktop and a phone. On phones, where the sidebar
-// isn't on screen, it starts with a menu button that opens the sidebar.
-
-/** Opens the sidebar as a drawer on phones; provided by the app. */
-export const MobileNavContext = createContext<(() => void) | null>(null);
-
-/** The phone-only button that opens the sidebar; nothing on wider screens. */
-export const MobileMenuButton: React.FC = () => {
-  const open = useContext(MobileNavContext);
-  const t = useT();
-  if (!open) return null;
-  return (
-    <button
-      type="button"
-      onClick={open}
-      aria-label={t('Menu')}
-      title={t('Menu')}
-      className="md:hidden -ml-1.5 flex-shrink-0 p-1.5 rounded-full text-neutral-300 hover:text-white hover:bg-white/10"
-    >
-      <Menu className="w-5 h-5" />
-    </button>
-  );
-};
+// Settings), the same on a desktop and a phone. On a phone the bar across
+// the top has the menu button that opens the sidebar.
 
 /** A header action. `compact`: icon only on phones (its label stays for screen readers). */
 export const HeaderButton: React.FC<{
@@ -68,7 +45,6 @@ export const PageHeader: React.FC<{
 }> = ({ title, description, meta, actions, children }) => (
   <div className="flex-shrink-0 px-4 sm:px-6 py-3 sm:py-4 border-b border-white/[0.08] bg-black/20 backdrop-blur-md space-y-3">
     <div className="flex items-center gap-2 sm:gap-3 min-h-[36px]">
-      <MobileMenuButton />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2 min-w-0">
           <h1 className="text-lg sm:text-xl font-bold text-white tracking-tight truncate">{title}</h1>

@@ -1772,6 +1772,8 @@ pub(crate) struct ReplyMode {
     /// The owner allowed their own inbox and calendar for this one answer
     /// in a chat their team can read (issue #29).
     allow_private: bool,
+    /// The office task this job is (a scheduled one): it gets the outcome.
+    job_task: Option<Uuid>,
 }
 
 impl ReplyMode {
@@ -1794,6 +1796,13 @@ impl ReplyMode {
             task_line: Some(format!("Your task now, {bot_name}: {task}")),
             ..Self::default()
         }
+    }
+
+    /// `task` for an office task already kept (a scheduled one), which
+    /// gets the job's outcome.
+    pub(crate) fn for_task(mut self, task: Uuid) -> Self {
+        self.job_task = Some(task);
+        self
     }
 }
 
@@ -1830,6 +1839,7 @@ async fn deliver_reply(
                 outcome,
                 &note,
                 credits,
+                mode.job_task,
             )
             .await;
             job_body = match outcome {
@@ -2039,6 +2049,7 @@ async fn record_unanswered_job(
             Some(outcome),
             note,
             0,
+            mode.job_task,
         )
         .await;
     }

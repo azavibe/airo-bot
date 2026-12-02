@@ -20,7 +20,6 @@ import type { OfficeSetup } from './components/OnboardModal';
 import { botModelLabel, roomName } from './utils/format';
 import { Bell, X, Check } from 'lucide-react';
 import { startUpdateChecks } from './state/updates';
-import { MobileNavContext } from './components/PageHeader';
 import { keepGuestDraft, takeGuestDraft } from './utils/guestDraft';
 import { takeHandoff, useFrontDesk } from './state/frontDesk';
 import type { DeskSetup } from './state/frontDesk';
@@ -1637,16 +1636,16 @@ export const App: React.FC = () => {
 
   return (
     <RecordsProvider officeId={isGuest ? null : appsOfficeId} onRecordEvent={onRecordEvent}>
-    <MobileNavContext.Provider value={openMobileNav}>
     <div
       className={`app-shell w-screen bg-transparent text-white flex flex-col overflow-hidden select-none p-3 md:p-4 box-border ${
-        inDesktopApp ? '!pt-0' : 'md:!pt-0'
+        '!pt-0'
       }`}
     >
-      {/* The bar across the top, the same in a browser and the desktop app
-          (where it is also the window's title bar). Phones use the dock. */}
-      <div className={`-mx-3 md:-mx-4 mb-1 ${inDesktopApp ? '' : 'hidden md:block'}`}>
+      {/* The bar across the top, the same in a browser, on a phone and in
+          the desktop app (where it is also the window's title bar). */}
+      <div className="-mx-3 md:-mx-4 mb-1">
         <TopBar
+          onOpenMenu={openMobileNav}
           approvalsCount={isGuest ? 0 : pendingApprovalsCount}
           approvalsActive={activeTab === 'approvals'}
           onOpenApprovals={isGuest ? undefined : () => handleTabChange('approvals')}
@@ -2234,7 +2233,6 @@ export const App: React.FC = () => {
 
 
     </div>
-    </MobileNavContext.Provider>
     </RecordsProvider>
   );
 };

@@ -539,7 +539,9 @@ const words: Dictionary = {
   "done": "готово",
   "waiting for your Start": "ждёт вашего «Запустить»",
   "Improve the team…": "Улучшить команду…",
-  "The Architect is reviewing the team. Its proposals will wait for your OK in Approvals.": "Архитектор изучает работу команды. Его предложения будут ждать вашего «ОК» в разделе «Одобрения»."
+  "The Architect is reviewing the team. Its proposals will wait for your OK in Approvals.": "Архитектор изучает работу команды. Его предложения будут ждать вашего «ОК» в разделе «Одобрения».",
+  "failed": "не получилось",
+  "working on it": "в работе"
 };
 
 export default words;

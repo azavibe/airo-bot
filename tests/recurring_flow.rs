@@ -473,34 +473,96 @@ async fn the_office_schedule_runs_a_task_on_its_date(pool: PgPool) {
     assert_eq!(items.len(), 2);
     assert!(items.iter().all(|i| i["agent_name"] == "Ledger"));
 
-    // Not due before its date; on it (here: moved to yesterday) it runs
-    // once, as the bot's job, and is done.
+    // The one-time task is an office task of the bot, waiting, from the start.
+    let id: Uuid = once["id"].as_str().expect("id").parse().expect("uuid");
+    assert_eq!(once["kind"], "task");
+    let (agent, status): (Option<Uuid>, String) =
+        sqlx::query_as("SELECT assigned_agent_id, status FROM tasks WHERE id = $1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .expect("the office task");
+    assert_eq!((agent, status.as_str()), (Some(bot), "scheduled"));
+    let (_, stats) = call(
+        &state,
+        "GET",
+        &format!("/agents/{bot}/stats"),
+        &cookie,
+        None,
+    )
+    .await;
+    assert_eq!(stats["recent_work"][0]["id"], id.to_string());
+    assert!(stats["recent_work"][0]["scheduled_for"].is_string());
+
+    // Not due before its time; when due (here: moved back) it runs once, as
+    // the bot's job, and that same task gets the outcome.
     say(&state, &cookie, room, "hello").await;
     assert_eq!(recurring::run_due(&state).await.expect("tick"), 0);
-    let id: Uuid = once["id"].as_str().expect("id").parse().expect("uuid");
-    sqlx::query("UPDATE recurring_jobs SET run_on = run_on - 2 WHERE id = $1")
+    sqlx::query("UPDATE tasks SET wake_at = now() - interval '1 hour' WHERE id = $1")
         .bind(id)
         .execute(&pool)
         .await
         .expect("move");
     assert_eq!(recurring::run_due(&state).await.expect("tick"), 1);
     assert_eq!(recurring::run_due(&state).await.expect("tick"), 0);
-    let status: String = sqlx::query_scalar("SELECT status FROM recurring_jobs WHERE id = $1")
-        .bind(id)
-        .fetch_one(&pool)
-        .await
-        .expect("status");
-    assert_eq!(status, "done");
-    let title: Option<String> = wait_for(|| async {
-        sqlx::query_scalar(
-            "SELECT title FROM tasks WHERE assigned_agent_id = $1 AND executor = 'chat'",
+    let finished: Option<(String, Option<String>)> = wait_for(|| async {
+        sqlx::query_as::<_, (String, Option<String>)>(
+            "SELECT status, outcome FROM tasks WHERE id = $1 AND status <> 'running'",
         )
-        .bind(bot)
+        .bind(id)
         .fetch_optional(&pool)
         .await
         .ok()
         .flatten()
     })
     .await;
-    assert_eq!(title.as_deref(), Some("Send the quote reminders"));
+    assert_eq!(finished.map(|f| f.0).as_deref(), Some("completed"));
+    let records: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM tasks WHERE assigned_agent_id = $1 AND title = 'Send the quote reminders'",
+    )
+    .bind(bot)
+    .fetch_one(&pool)
+    .await
+    .expect("count");
+    assert_eq!(records, 1, "one task, not a second record of the same job");
+
+    // Each bot has at most 30 waiting; a waiting one can be deleted.
+    for i in 0..29 {
+        let (status, _) = call(
+            &state,
+            "POST",
+            &uri,
+            &cookie,
+            Some(json!({ "agent_id": bot, "job": format!("task {i}"), "date": tomorrow })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let (status, last) = call(
+        &state,
+        "POST",
+        &uri,
+        &cookie,
+        Some(json!({ "agent_id": bot, "job": "one more", "date": tomorrow })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{last:?}");
+    let (status, _) = call(
+        &state,
+        "POST",
+        &uri,
+        &cookie,
+        Some(json!({ "agent_id": bot, "job": "too many", "date": tomorrow })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        &state,
+        "POST",
+        &format!("/api/schedules/{}/delete", last["id"].as_str().expect("id")),
+        &cookie,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
 }

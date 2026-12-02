@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { OfficeApp, OfficeRecord } from '../types';
 import { ServerDrivenAppRenderer } from './ServerDrivenAppRenderer';
 import { RowMenu } from './RowMenu';
-import { HeaderButton, MobileMenuButton, PageHeader } from './PageHeader';
+import { HeaderButton, PageHeader } from './PageHeader';
 import { AppCards, AppTarget } from './AppCards';
 import { AppIcon, AppLook, lookOf } from '../utils/appLook';
 import {
@@ -313,7 +313,6 @@ export const AppsHub: React.FC<AppsHubProps> = ({
   // One app: back to the cards, its name, then Design and Add.
   const picker = (
     <div className="flex items-center gap-2 min-w-0">
-      <MobileMenuButton />
       <button
         type="button"
         onClick={onShowCards}
