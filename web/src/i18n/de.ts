@@ -517,7 +517,27 @@ const words: Dictionary = {
   "{added} added to {app}.": "{added} zu {app} hinzugefügt.",
   "{added} added to {app}; {already} were already there.": "{added} zu {app} hinzugefügt; {already} waren schon da.",
   "{app} options": "Optionen für {app}",
-  "{n} contacts added from {file}.": "{n} Kontakte aus {file} hinzugefügt."
+  "{n} contacts added from {file}.": "{n} Kontakte aus {file} hinzugefügt.",
+  "Add task": "Aufgabe hinzufügen",
+  "Added to the schedule.": "Zum Plan hinzugefügt.",
+  "Delete (every time)": "Löschen (alle Termine)",
+  "Delete {job}": "{job} löschen",
+  "Delete": "Löschen",
+  "Every day": "Jeden Tag",
+  "Every month on this date": "Jeden Monat an diesem Tag",
+  "Every week on this weekday": "Jede Woche an diesem Wochentag",
+  "Next month": "Nächster Monat",
+  "Previous month": "Vorheriger Monat",
+  "Nothing planned for this day.": "Für diesen Tag ist nichts geplant.",
+  "Nothing planned. Add a task, and its bot picks it up at that time.": "Nichts geplant. Füge eine Aufgabe hinzu, ihr Bot erledigt sie zu der Zeit.",
+  "Only this day": "Nur an diesem Tag",
+  "Repeat": "Wiederholen",
+  "Schedule": "Plan",
+  "Time": "Uhrzeit",
+  "What should be done? e.g. Send the quote reminders": "Was soll erledigt werden? z. B. Angebotserinnerungen senden",
+  "What should be done?": "Was soll erledigt werden?",
+  "done": "erledigt",
+  "waiting for your Start": "wartet auf dein Start"
 };
 
 export default words;

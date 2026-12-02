@@ -1,11 +1,12 @@
 import { recordTitle } from '../utils/format';
 import React, { useState } from 'react';
 import { ArrowLeft, ChevronRight, CheckCircle2, Zap, Maximize2, Plus, Cloud } from 'lucide-react';
-import { OfficeApp, OfficeRecord, Approval, WorkspaceWallet } from '../types';
+import { Agent, OfficeApp, OfficeRecord, Approval, WorkspaceWallet } from '../types';
 import type { Tab } from '../App';
 import { formatCredits } from '../utils/format';
 import { KanbanBoard } from './KanbanBoard';
 import { AppCards, AppTarget } from './AppCards';
+import { SchedulePanel } from './SchedulePanel';
 import { AppIcon, AppLook, lookOf } from '../utils/appLook';
 import { msg, useT } from '../i18n';
 
@@ -44,6 +45,8 @@ interface AppsPanelProps {
   onNotice?: (kind: 'ok' | 'error', text: string) => void;
   onArchiveApp?: (app: OfficeApp) => void;
   onDeleteApp?: (app: OfficeApp) => void;
+  /** The office's bots, for its Schedule tab. */
+  scheduleBots?: Agent[];
 }
 
 const ApprovalCard: React.FC<{
@@ -131,8 +134,9 @@ export const AppsPanel: React.FC<AppsPanelProps> = ({
   onNotice,
   onArchiveApp,
   onDeleteApp,
+  scheduleBots = [],
 }) => {
-  const [subTab, setSubTab] = useState<'Apps' | 'Approvals'>('Apps');
+  const [subTab, setSubTab] = useState<'Apps' | 'Approvals' | 'Schedule'>('Apps');
   const t = useT();
   // The app open here; none shows all the apps as cards.
   const [openSlug, setOpenSlug] = useState<string | null>(null);
@@ -178,7 +182,9 @@ export const AppsPanel: React.FC<AppsPanelProps> = ({
       {/* Tabs, level with the other panels' headers */}
       <div className="px-4 flex-shrink-0 border-b border-white/[0.08]">
         <div className="panel-header gap-5 text-[14px]" role="tablist">
-          {([msg('Apps'), msg('Approvals')] as ('Apps' | 'Approvals')[]).map((tab) => (
+          {(
+            [msg('Apps'), msg('Approvals'), ...(officeId ? [msg('Schedule')] : [])] as ('Apps' | 'Approvals' | 'Schedule')[]
+          ).map((tab) => (
             <button
               key={tab}
               role="tab"
@@ -213,6 +219,10 @@ export const AppsPanel: React.FC<AppsPanelProps> = ({
           ) : (
             pendingApprovals.map((appr) => <ApprovalCard key={appr.id} approval={appr} onDecide={onDecideApproval} />)
           ))}
+
+        {subTab === 'Schedule' && officeId && (
+          <SchedulePanel officeId={officeId} bots={scheduleBots} canEdit={canEdit} onNotice={onNotice} />
+        )}
 
         {subTab === 'Apps' && (
           <>

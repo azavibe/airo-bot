@@ -16,7 +16,7 @@
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::Json;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -183,11 +183,13 @@ pub struct Schedule {
     pub hour: i16,
     pub status: String,
     pub source: String,
+    /// The date of a one-time task (`every` is `once`), in the owner's time.
+    pub run_on: Option<NaiveDate>,
     pub last_run_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }
 
-const COLUMNS: &str = "id, workspace_id, agent_id, thread_id, job, every, weekday, day_of_month, hour, status, source, last_run_at, created_at";
+const COLUMNS: &str = "id, workspace_id, agent_id, thread_id, job, every, weekday, day_of_month, hour, status, source, run_on, last_run_at, created_at";
 
 fn when_of(s: &Schedule) -> When {
     When {
@@ -213,12 +215,13 @@ async fn insert(
     active: bool,
     source: &str,
     key: Option<&str>,
+    run_on: Option<NaiveDate>,
 ) -> Result<Schedule, sqlx::Error> {
     sqlx::query_as::<_, Schedule>(&format!(
         "INSERT INTO recurring_jobs
             (workspace_id, agent_id, thread_id, job, every, weekday, day_of_month, hour,
-             status, source, started_at, idempotency_key)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CASE WHEN $9 = 'active' THEN now() END, $11)
+             status, source, started_at, idempotency_key, run_on)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CASE WHEN $9 = 'active' THEN now() END, $11, $12)
          RETURNING {COLUMNS}"
     ))
     .bind(office)
@@ -232,6 +235,7 @@ async fn insert(
     .bind(if active { "active" } else { "proposed" })
     .bind(source)
     .bind(key)
+    .bind(run_on)
     .fetch_one(pool)
     .await
 }
@@ -239,7 +243,8 @@ async fn insert(
 async fn open_count(pool: &PgPool, agent: Uuid) -> i64 {
     sqlx::query_scalar(
         "SELECT COUNT(*) FROM recurring_jobs
-         WHERE agent_id = $1 AND deleted_at IS NULL AND status <> 'stopped'",
+         WHERE agent_id = $1 AND deleted_at IS NULL AND status IN ('proposed', 'active')
+           AND every <> 'once'",
     )
     .bind(agent)
     .fetch_one(pool)
@@ -288,7 +293,7 @@ pub async fn apply_schedules(
         match parsed {
             Some((when, job)) if open_count(pool, agent_id).await < MAX_PER_BOT => {
                 match insert(
-                    pool, office, agent_id, thread_id, when, &job, active, "bot", None,
+                    pool, office, agent_id, thread_id, when, &job, active, "bot", None, None,
                 )
                 .await
                 {
@@ -369,7 +374,8 @@ const LOCAL_NOW: &str =
 /// stopped and capped offices, and owners away for two weeks, skip theirs.
 pub async fn run_due(state: &AppState) -> Result<usize, sqlx::Error> {
     let due: Vec<(Uuid, Uuid, String, Uuid, String)> = sqlx::query_as(&format!(
-        "UPDATE recurring_jobs j SET last_run_at = now(), updated_at = now()
+        "UPDATE recurring_jobs j SET last_run_at = now(), updated_at = now(),
+             status = CASE WHEN j.every = 'once' THEN 'done' ELSE j.status END
          FROM workspaces w, agents a, threads t
          WHERE w.id = j.workspace_id AND a.id = j.agent_id AND t.id = j.thread_id
            AND a.deleted_at IS NULL AND a.revoked_at IS NULL AND t.deleted_at IS NULL
@@ -378,16 +384,22 @@ pub async fn run_due(state: &AppState) -> Result<usize, sqlx::Error> {
              WHERE j.deleted_at IS NULL AND j.status = 'active'
                AND w.deleted_at IS NULL AND NOT w.paused
                AND w.cap_notice_month IS DISTINCT FROM date_trunc('month', now())::date
-               AND EXTRACT(HOUR FROM {LOCAL_NOW}) >= j.hour
-               AND (j.every = 'day'
-                    OR (j.every = 'week' AND EXTRACT(ISODOW FROM {LOCAL_NOW}) = j.weekday)
-                    OR (j.every = 'month' AND EXTRACT(DAY FROM {LOCAL_NOW}) = j.day_of_month))
-               AND (j.last_run_at IS NULL
-                    OR ((j.last_run_at AT TIME ZONE 'UTC') + make_interval(mins => w.utc_offset_minutes))::date
-                       < ({LOCAL_NOW})::date)
-               AND ((({LOCAL_NOW})::date + make_interval(hours => j.hour))
-                    - make_interval(mins => w.utc_offset_minutes))
-                   >= (j.started_at AT TIME ZONE 'UTC')
+               AND ((j.every <> 'once'
+                     AND EXTRACT(HOUR FROM {LOCAL_NOW}) >= j.hour
+                     AND (j.every = 'day'
+                          OR (j.every = 'week' AND EXTRACT(ISODOW FROM {LOCAL_NOW}) = j.weekday)
+                          OR (j.every = 'month' AND EXTRACT(DAY FROM {LOCAL_NOW}) = j.day_of_month))
+                     AND (j.last_run_at IS NULL
+                          OR ((j.last_run_at AT TIME ZONE 'UTC') + make_interval(mins => w.utc_offset_minutes))::date
+                             < ({LOCAL_NOW})::date)
+                     AND ((({LOCAL_NOW})::date + make_interval(hours => j.hour))
+                          - make_interval(mins => w.utc_offset_minutes))
+                         >= (j.started_at AT TIME ZONE 'UTC'))
+                    -- A one-time task: on its date at its hour, or later if missed.
+                    OR (j.every = 'once'
+                        AND (({LOCAL_NOW})::date > j.run_on
+                             OR (({LOCAL_NOW})::date = j.run_on
+                                 AND EXTRACT(HOUR FROM {LOCAL_NOW}) >= j.hour))))
                AND EXISTS (
                    SELECT 1 FROM notes n JOIN threads nt ON nt.id = n.thread_id
                    WHERE nt.user_id = w.owner_user_id AND n.author_user_id = w.owner_user_id
@@ -453,7 +465,10 @@ async fn owned_schedule(pool: &PgPool, caller: &Caller, id: Uuid) -> Result<Sche
 
 fn view(s: &Schedule) -> Value {
     let mut v = serde_json::to_value(s).unwrap_or_else(|_| json!({}));
-    v["when"] = json!(when_of(s).describe());
+    v["when"] = json!(match s.run_on {
+        Some(day) => format!("on {} at {:02}:00", day.format("%-d %B %Y"), s.hour),
+        None => when_of(s).describe(),
+    });
     v
 }
 
@@ -602,6 +617,7 @@ pub async fn create_schedule(
         true,
         "owner",
         key,
+        None,
     )
     .await?;
     Ok(Json(view(&saved)))
@@ -670,6 +686,187 @@ pub async fn delete_schedule(
         .execute(&state.pool)
         .await?;
     Ok(Json(json!({ "deleted": true })))
+}
+
+// ---------------------------------------------------------- the office's schedule
+
+/// GET /api/offices/:id/schedule -- every bot's recurring jobs and one-time
+/// tasks in the office (those done in the last 60 days too), for its
+/// calendar, with the owner's offset from UTC to place them.
+pub async fn office_schedule(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(office): Path<Uuid>,
+) -> Result<Json<Value>, AppError> {
+    crate::handlers::airo::ensure_workspace_role(
+        &state.pool,
+        &caller,
+        office,
+        crate::office::team::Role::Viewer,
+    )
+    .await?;
+    let offset: i32 = sqlx::query_scalar("SELECT utc_offset_minutes FROM workspaces WHERE id = $1")
+        .bind(office)
+        .fetch_one(&state.pool)
+        .await?;
+    let rows: Vec<Schedule> = sqlx::query_as::<_, Schedule>(&format!(
+        "SELECT {} FROM recurring_jobs j
+         WHERE j.workspace_id = $1 AND j.deleted_at IS NULL
+           AND (j.status <> 'done' OR j.last_run_at > now() - interval '60 days')
+         ORDER BY j.created_at LIMIT 300",
+        COLUMNS
+            .split(", ")
+            .map(|c| format!("j.{c}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    ))
+    .bind(office)
+    .fetch_all(&state.pool)
+    .await?;
+    let ids: Vec<Uuid> = rows.iter().map(|s| s.agent_id).collect();
+    let names: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT id, name FROM agents WHERE id = ANY($1)")
+            .bind(&ids)
+            .fetch_all(&state.pool)
+            .await?;
+    let items: Vec<Value> = rows
+        .iter()
+        .map(|s| {
+            let mut v = view(s);
+            v["agent_name"] = json!(names
+                .iter()
+                .find(|(id, _)| *id == s.agent_id)
+                .map(|(_, n)| n.as_str())
+                .unwrap_or("Bot"));
+            v
+        })
+        .collect();
+    Ok(Json(json!({
+        "schedules": items,
+        "utc_offset_minutes": offset,
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct OfficeTaskRequest {
+    pub agent_id: Uuid,
+    pub job: String,
+    /// The first (or only) date, `YYYY-MM-DD`, in the owner's time.
+    pub date: NaiveDate,
+    #[serde(default)]
+    pub hour: Option<i16>,
+    /// `once` (the default), `day`, `week` or `month`; a weekly or monthly
+    /// task repeats on the date's weekday or day of the month.
+    #[serde(default)]
+    pub repeat: Option<String>,
+    pub idempotency_key: Option<String>,
+}
+
+/// POST /api/offices/:id/schedule -- a task on the office's calendar for
+/// one of its bots: once on a date, or repeating from it. The bot picks it
+/// up at that hour in its room, as one of its jobs.
+pub async fn create_office_task(
+    State(state): State<AppState>,
+    caller: Caller,
+    headers: HeaderMap,
+    Path(office): Path<Uuid>,
+    Json(body): Json<OfficeTaskRequest>,
+) -> Result<Json<Value>, AppError> {
+    let key = crate::idempotency::key(&headers, body.idempotency_key.as_deref())?;
+    let user_id = owned_bot(&state.pool, &caller, body.agent_id).await?;
+    crate::handlers::offices::owned_office(&state.pool, user_id, office).await?;
+    let job: String = body.job.split_whitespace().collect::<Vec<_>>().join(" ");
+    if job.is_empty() || job.chars().count() > 500 {
+        return Err(AppError::BadRequest("a task is 1-500 characters".into()));
+    }
+    let hour = body.hour.unwrap_or(9);
+    if !(0..=23).contains(&hour) {
+        return Err(AppError::BadRequest("the hour is 0-23".into()));
+    }
+    let offset: i32 = sqlx::query_scalar("SELECT utc_offset_minutes FROM workspaces WHERE id = $1")
+        .bind(office)
+        .fetch_one(&state.pool)
+        .await?;
+    let today = (Utc::now() + chrono::Duration::minutes(offset.into())).date_naive();
+    let repeat = body.repeat.as_deref().unwrap_or("once");
+    if repeat == "once" && body.date < today {
+        return Err(AppError::BadRequest("that date has passed".into()));
+    }
+    let when = match repeat {
+        "once" | "day" => When {
+            every: if repeat == "once" { "once" } else { "day" },
+            weekday: None,
+            day_of_month: None,
+            hour,
+        },
+        "week" => When {
+            every: "week",
+            weekday: Some(body.date.weekday().number_from_monday() as i16),
+            day_of_month: None,
+            hour,
+        },
+        "month" => When {
+            every: "month",
+            weekday: None,
+            day_of_month: Some((body.date.day() as i16).min(28)),
+            hour,
+        },
+        _ => {
+            return Err(AppError::BadRequest(
+                "repeat is once, day, week or month".into(),
+            ))
+        }
+    };
+    if let Some(key) = key {
+        if let Some(existing) = sqlx::query_as::<_, Schedule>(&format!(
+            "SELECT {COLUMNS} FROM recurring_jobs
+             WHERE agent_id = $1 AND idempotency_key = $2 AND deleted_at IS NULL"
+        ))
+        .bind(body.agent_id)
+        .bind(key)
+        .fetch_optional(&state.pool)
+        .await?
+        {
+            return Ok(Json(view(&existing)));
+        }
+    }
+    if repeat != "once" && open_count(&state.pool, body.agent_id).await >= MAX_PER_BOT {
+        return Err(AppError::BadRequest(format!(
+            "a bot has at most {MAX_PER_BOT} recurring jobs; stop or delete one first"
+        )));
+    }
+    // TODO(air): one-time tasks have no limit per bot; a cap (like the
+    // recurring jobs' ten) would stop a runaway client, at the cost of
+    // refusing a busy owner's calendar.
+    let room: Option<Uuid> = sqlx::query_scalar(
+        "SELECT t.id FROM threads t JOIN thread_agents ta ON ta.thread_id = t.id
+         WHERE ta.agent_id = $1 AND t.workspace_id = $2 AND t.deleted_at IS NULL
+         ORDER BY (SELECT COUNT(*) FROM thread_agents x WHERE x.thread_id = t.id), t.created_at
+         LIMIT 1",
+    )
+    .bind(body.agent_id)
+    .bind(office)
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some(room) = room else {
+        return Err(AppError::BadRequest(
+            "this bot has no room in that office".into(),
+        ));
+    };
+    let saved = insert(
+        &state.pool,
+        office,
+        body.agent_id,
+        room,
+        when,
+        &job,
+        true,
+        "owner",
+        key,
+        (repeat == "once").then_some(body.date),
+    )
+    .await?;
+    Ok(Json(view(&saved)))
 }
 
 #[cfg(test)]

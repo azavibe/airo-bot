@@ -414,6 +414,10 @@ pub fn app(state: AppState) -> Router {
         )
         .route("/agents/{id}/stats", get(office::spend::agent_stats))
         .route(
+            "/api/offices/{id}/schedule",
+            get(office::recurring::office_schedule).post(office::recurring::create_office_task),
+        )
+        .route(
             "/agents/{id}/schedules",
             get(office::recurring::list_schedules).post(office::recurring::create_schedule),
         )

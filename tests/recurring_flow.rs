@@ -403,3 +403,104 @@ async fn the_owner_manages_schedules_and_due_ones_run_once(pool: PgPool) {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[sqlx::test]
+async fn the_office_schedule_runs_a_task_on_its_date(pool: PgPool) {
+    let state = local_state(pool.clone());
+    let (cookie, office, bot, room) = setup(&state).await;
+    let uri = format!("/api/offices/{office}/schedule");
+    let today = chrono::Utc::now().date_naive();
+    let tomorrow = today + chrono::Duration::days(1);
+
+    for bad in [
+        json!({ "agent_id": bot, "job": "", "date": tomorrow }),
+        json!({ "agent_id": bot, "job": "x", "date": today - chrono::Duration::days(2) }),
+        json!({ "agent_id": bot, "job": "x", "date": tomorrow, "hour": 24 }),
+        json!({ "agent_id": bot, "job": "x", "date": tomorrow, "repeat": "hourly" }),
+        json!({ "agent_id": Uuid::new_v4(), "job": "x", "date": tomorrow }),
+    ] {
+        let (status, _) = call(&state, "POST", &uri, &cookie, Some(bad.clone())).await;
+        assert!(status.is_client_error(), "{bad:?}");
+    }
+
+    // One date: a one-time task.
+    let (status, once) = call(
+        &state,
+        "POST",
+        &uri,
+        &cookie,
+        Some(
+            json!({ "agent_id": bot, "job": "Send the quote reminders", "date": tomorrow,
+                     "hour": 10, "idempotency_key": "t1" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{once:?}");
+    assert_eq!(once["every"], "once");
+    assert_eq!(once["run_on"], tomorrow.to_string());
+    let (_, again) = call(
+        &state,
+        "POST",
+        &uri,
+        &cookie,
+        Some(
+            json!({ "agent_id": bot, "job": "Send the quote reminders", "date": tomorrow,
+                     "idempotency_key": "t1" }),
+        ),
+    )
+    .await;
+    assert_eq!(again["id"], once["id"]);
+    // Weekly from a date: on that date's weekday.
+    let (_, weekly) = call(
+        &state,
+        "POST",
+        &uri,
+        &cookie,
+        Some(
+            json!({ "agent_id": bot, "job": "Plan the week", "date": tomorrow, "repeat": "week" }),
+        ),
+    )
+    .await;
+    assert_eq!(weekly["every"], "week");
+    assert_eq!(
+        weekly["weekday"],
+        chrono::Datelike::weekday(&tomorrow).number_from_monday()
+    );
+
+    let (status, listed) = call(&state, "GET", &uri, &cookie, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let items = listed["schedules"].as_array().expect("schedules");
+    assert_eq!(items.len(), 2);
+    assert!(items.iter().all(|i| i["agent_name"] == "Ledger"));
+
+    // Not due before its date; on it (here: moved to yesterday) it runs
+    // once, as the bot's job, and is done.
+    say(&state, &cookie, room, "hello").await;
+    assert_eq!(recurring::run_due(&state).await.expect("tick"), 0);
+    let id: Uuid = once["id"].as_str().expect("id").parse().expect("uuid");
+    sqlx::query("UPDATE recurring_jobs SET run_on = run_on - 2 WHERE id = $1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .expect("move");
+    assert_eq!(recurring::run_due(&state).await.expect("tick"), 1);
+    assert_eq!(recurring::run_due(&state).await.expect("tick"), 0);
+    let status: String = sqlx::query_scalar("SELECT status FROM recurring_jobs WHERE id = $1")
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .expect("status");
+    assert_eq!(status, "done");
+    let title: Option<String> = wait_for(|| async {
+        sqlx::query_scalar(
+            "SELECT title FROM tasks WHERE assigned_agent_id = $1 AND executor = 'chat'",
+        )
+        .bind(bot)
+        .fetch_optional(&pool)
+        .await
+        .ok()
+        .flatten()
+    })
+    .await;
+    assert_eq!(title.as_deref(), Some("Send the quote reminders"));
+}

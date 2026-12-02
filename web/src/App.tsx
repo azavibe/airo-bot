@@ -1842,6 +1842,13 @@ export const App: React.FC = () => {
                   {...appCardProps}
                   onArchiveApp={isGuest ? undefined : (app) => setAppArchived(app, true)}
                   onDeleteApp={isGuest ? undefined : (app) => setDialog({ kind: 'deleteApp', app })}
+                  scheduleBots={
+                    appsOffice
+                      ? agents.filter((a) =>
+                          roomsOf(appsOffice, threads, offices).some((t) => t.agent_ids?.includes(a.id))
+                        )
+                      : []
+                  }
                 />
               </>
             }
