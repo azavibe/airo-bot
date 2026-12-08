@@ -37,7 +37,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({ approvals, onDecid
         description={t('Agents ask here before costly actions, public posts, or messages to clients.')}
         actions={
           <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-xs text-neutral-300">
-            <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
+            <ShieldAlert className="w-3.5 h-3.5 text-white" />
             <span>{t('{n} waiting', { n: pending.length })}</span>
           </div>
         }

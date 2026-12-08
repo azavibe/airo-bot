@@ -5,8 +5,9 @@ import { recordTitle } from '../utils/format';
 
 // A Kanban board for an app's records.
 // - Full: all stages side by side.
-// - Paged (the office panel): one stage at a time, swipe or tap the dots
-//   to page between stages, scroll down within a stage.
+// - Paged (the office panel): as many stages side by side as the panel has
+//   room for (all of them when it is wide), swipe or tap the dots for the
+//   others, scroll down within a stage.
 // Cards drag between stages (in paged mode, drop a card on a dot); a small
 // "Move to" list does the same on touch screens and from the keyboard. Each
 // stage ends with "+ Add" for a quick new card.
@@ -193,10 +194,26 @@ export const KanbanBoard: React.FC<Props> = ({
   const stageOf = stageIn(columns);
   const [page, setPage] = useState(0);
   const pager = useRef<HTMLDivElement>(null);
+  // Paged: the board's width decides how many stages show at once.
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = pager.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [paged]);
+  const GAP = 12;
+  const MIN_STAGE = 200;
+  const perView = paged
+    ? Math.max(1, Math.min(columns.length, Math.floor((width + GAP) / (MIN_STAGE + GAP)) || 1))
+    : columns.length;
+  const stageWidth = width > 0 ? (width - GAP * (perView - 1)) / perView : 0;
+  const lastPage = Math.max(0, columns.length - perView);
 
   useEffect(() => {
-    if (page >= columns.length) setPage(0);
-  }, [columns.length, page]);
+    if (page > lastPage) setPage(0);
+  }, [lastPage, page]);
 
   const inStage = (c: string) => records.filter((r) => stageOf(r) === c);
   const dropOn = (stage: string) => ({
@@ -223,7 +240,8 @@ export const KanbanBoard: React.FC<Props> = ({
         {...dropOn(c)}
         className={`app-lane flex flex-col p-3 transition-colors ${
           over === c ? 'ring-2 ring-white/30' : ''
-        } ${paged ? 'w-full flex-shrink-0 snap-start' : 'w-[280px] flex-shrink-0'}`}
+        } ${paged ? 'flex-shrink-0 snap-start' : 'w-[280px] flex-shrink-0'}`}
+        style={paged ? { width: stageWidth > 0 ? stageWidth : '100%' } : undefined}
       >
         <div className="flex items-center justify-between px-1 mb-2">
           <span className="text-[12px] font-semibold text-neutral-200">{c}</span>
@@ -255,32 +273,35 @@ export const KanbanBoard: React.FC<Props> = ({
     return <div className="flex gap-3 overflow-x-auto pb-2 min-h-[420px]">{columns.map((c) => column(c, true))}</div>;
   }
 
+  // Shows stage `i` (the first of the stages in view, where it can be).
   const goTo = (i: number) => {
+    const first = Math.min(i, lastPage);
     const el = pager.current;
-    if (el) el.scrollTo({ left: i * el.clientWidth, behavior: 'smooth' });
-    setPage(i);
+    if (el) el.scrollTo({ left: first * (stageWidth + GAP), behavior: 'smooth' });
+    setPage(first);
   };
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2 min-w-0">
       <div
         ref={pager}
         onScroll={(e) => {
           const el = e.currentTarget;
-          const i = Math.round(el.scrollLeft / Math.max(1, el.clientWidth));
+          const i = Math.round(el.scrollLeft / Math.max(1, stageWidth + GAP));
           if (i !== page) setPage(i);
         }}
-        className="flex overflow-x-auto snap-x snap-mandatory no-scrollbar"
+        className="flex gap-3 w-full min-w-0 overflow-x-auto snap-x snap-mandatory no-scrollbar"
       >
         {columns.map((c) => column(c, false))}
       </div>
-      <div className="flex items-center justify-center gap-1.5" role="tablist" aria-label="Stages">
+      {/* Dots for the stages; those in view are lit. All in view: none. */}
+      <div className={`flex items-center justify-center gap-1.5 ${lastPage === 0 ? 'hidden' : ''}`} role="tablist" aria-label="Stages">
         {columns.map((c, i) => (
           <button
             key={c}
             type="button"
             role="tab"
-            aria-selected={i === page}
+            aria-selected={i >= page && i < page + perView}
             aria-label={`${c} (${inStage(c).length})`}
             title={`${c}: drop a card here to move it`}
             onClick={() => goTo(i)}
@@ -288,7 +309,7 @@ export const KanbanBoard: React.FC<Props> = ({
             className={`rounded-full transition-all ${
               over === c
                 ? 'w-4 h-4 bg-white/60'
-                : i === page
+                : i >= page && i < page + perView
                   ? 'w-5 h-2 bg-white/80'
                   : 'w-2 h-2 bg-white/25 hover:bg-white/50'
             }`}

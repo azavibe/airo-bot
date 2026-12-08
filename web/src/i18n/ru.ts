@@ -67,7 +67,6 @@ const words: Dictionary = {
   "Approving…": "Одобряем…",
   "Approve": "Одобрить",
   "Approval needed": "Нужно одобрение",
-  "Nothing here yet. Bots add records as they work.": "Пока пусто. Боты добавляют записи по ходу работы.",
   "Apps": "Приложения",
   "Nothing is waiting for you. Bots ask here before risky or costly actions.": "Ничего не ждёт вашего решения. Боты спрашивают здесь перед рискованными или дорогими действиями.",
   "1 approval is waiting for you": "1 одобрение ждёт вас",
@@ -98,9 +97,7 @@ const words: Dictionary = {
   "Memory": "Память",
   "Documents": "Документы",
   "Rooms & offices": "Комнаты и офисы",
-  "Menu ({n} approvals waiting)": "Меню (ждут одобрения: {n})",
   "Menu": "Меню",
-  "Menu, {n} approvals waiting": "Меню, ждут одобрения: {n}",
   "Current agent task": "Текущая задача агента",
   "Transcribing…": "Расшифровываем…",
   "Listening… click to stop": "Слушаю… нажмите, чтобы остановить",
@@ -541,7 +538,8 @@ const words: Dictionary = {
   "Improve the team…": "Улучшить команду…",
   "The Architect is reviewing the team. Its proposals will wait for your OK in Approvals.": "Архитектор изучает работу команды. Его предложения будут ждать вашего «ОК» в разделе «Одобрения».",
   "failed": "не получилось",
-  "working on it": "в работе"
+  "working on it": "в работе",
+  "{n} waiting for your OK": "Ждут вашего «ОК»: {n}"
 };
 
 export default words;

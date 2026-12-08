@@ -196,11 +196,11 @@ export const AppRecordCard: React.FC<{
       )}
 
       {waitingElsewhere && (
-        <div className="px-3 pb-2 text-[11px] text-amber-200/90">A change to this record waits for your OK.</div>
+        <div className="px-3 pb-2 text-[11px] font-medium text-white">A change to this record waits for your OK.</div>
       )}
 
       {pending && (
-        <div className="mx-2 mb-2 rounded-lg border border-amber-300/25 bg-amber-300/[0.06] p-2 space-y-1.5">
+        <div className="mx-2 mb-2 rounded-lg border border-white/20 bg-white/[0.04] p-2 space-y-1.5">
           <div className="text-[11.5px] text-neutral-200">
             <span className="font-medium">{pending.requested_by}</span> asks to change:
           </div>

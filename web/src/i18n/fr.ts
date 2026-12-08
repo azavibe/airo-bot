@@ -67,7 +67,6 @@ const words: Dictionary = {
   "Approving…": "Validation…",
   "Approve": "Valider",
   "Approval needed": "Validation requise",
-  "Nothing here yet. Bots add records as they work.": "Rien pour l’instant. Les bots ajoutent des fiches en travaillant.",
   "Apps": "Apps",
   "Nothing is waiting for you. Bots ask here before risky or costly actions.": "Rien ne vous attend. Les bots demandent ici avant une action risquée ou coûteuse.",
   "1 approval is waiting for you": "1 validation vous attend",
@@ -98,9 +97,7 @@ const words: Dictionary = {
   "Memory": "Mémoire",
   "Documents": "Documents",
   "Rooms & offices": "Salons et bureaux",
-  "Menu ({n} approvals waiting)": "Menu ({n} validations en attente)",
   "Menu": "Menu",
-  "Menu, {n} approvals waiting": "Menu, {n} validations en attente",
   "Current agent task": "Tâche en cours de l’agent",
   "Transcribing…": "Transcription…",
   "Listening… click to stop": "Écoute… cliquez pour arrêter",
@@ -541,7 +538,8 @@ const words: Dictionary = {
   "Improve the team…": "Améliorer l’équipe…",
   "The Architect is reviewing the team. Its proposals will wait for your OK in Approvals.": "L’Architecte examine l’équipe. Ses propositions attendront votre accord dans Approbations.",
   "failed": "échec",
-  "working on it": "en cours"
+  "working on it": "en cours",
+  "{n} waiting for your OK": "{n} attendent votre accord"
 };
 
 export default words;

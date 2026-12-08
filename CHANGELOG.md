@@ -104,6 +104,18 @@ app and the desktop app share one version number. A release is tagged
   and saving again replaces it.
 
 ### Changed
+- Light themes: status colours (waiting, errors, done) are dark enough to
+  read, everywhere. Approvals look the same in every theme: black and white
+  badges and cards, no yellow.
+- An app with a change waiting for your OK shows the count on its icon. The
+  message bar no longer shows approvals (a dot, a count, a "waiting
+  approval" pill).
+- With the sidebar shrunk to icons, the bar across the top hides the logo
+  and name, so New office, Search and the toggle fit over the narrow sidebar.
+- An app opened beside the chat looks like it does on the Apps page (its
+  numbers, views, tables, charts), fitted to the panel: a board shows as
+  many stages as fit, two or three beside the chat and the whole board when
+  the panel is wide.
 - A task set for a date on the Schedule is an office task of its bot: it
   shows in that bot's work as scheduled from the start, runs at its time,
   and ends there with its outcome. Each bot can have 30 waiting.

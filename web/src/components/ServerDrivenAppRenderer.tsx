@@ -35,6 +35,9 @@ interface ServerDrivenAppRendererProps {
   onQuickAction?: (message: string) => void;
   /** Converts a record by one of the app's `convert` rules. */
   onConvertRecord?: (record: OfficeRecord, toApp: string) => void;
+  /** Inside the office's side panel: no header bar or scroll area of its
+   *  own, and the board fits the panel's width. */
+  embedded?: boolean;
 }
 
 export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = ({
@@ -54,6 +57,7 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
   headerActions,
   onQuickAction,
   onConvertRecord,
+  embedded = false,
 }) => {
   const [isResetting, setIsResetting] = useState(false);
 
@@ -171,7 +175,7 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
   };
 
   return (
-    <div className="w-full h-full flex flex-col justify-between overflow-hidden select-none">
+    <div className={embedded ? 'w-full min-w-0 flex flex-col select-none' : 'w-full h-full flex flex-col justify-between overflow-hidden select-none'}>
       {/* Design Mode Indicator Banner */}
       {designMode && (
         <div className="flex-shrink-0 bg-amber-500/10 border-b border-amber-500/20 px-5 py-2 flex items-center justify-between text-amber-300 text-xs font-mono">
@@ -207,8 +211,14 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
       {/* App Header & Navigation */}
       {/* relative z-20: the blur makes the header its own layer; without a
           z-index the cards below painted over the app picker's list. */}
-      <div className="relative z-20 flex-shrink-0 flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-4 px-4 sm:px-6 py-3 sm:py-4 border-b border-white/[0.08] bg-black/20 backdrop-blur-md">
-        {headerLeft ?? (
+      <div
+        className={
+          embedded
+            ? 'flex flex-col gap-2.5 mb-3'
+            : 'relative z-20 flex-shrink-0 flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-4 px-4 sm:px-6 py-3 sm:py-4 border-b border-white/[0.08] bg-black/20 backdrop-blur-md'
+        }
+      >
+        {embedded ? headerLeft : headerLeft ?? (
           <div>
             <h1 className="text-xl font-bold text-white tracking-tight">{appTitle}</h1>
             <p className="text-xs text-neutral-400 mt-0.5">
@@ -238,7 +248,7 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
           )}
 
           {/* Escape Hatch: 1-Click Reset to Default Blueprint */}
-          {onResetMod && (
+          {onResetMod && !embedded && (
             <button
               onClick={handleReset}
               disabled={isResetting}
@@ -253,7 +263,9 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
           {headerActions}
           <button
             onClick={() => setIsModalOpen(true)}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-accent text-accent-fg text-xs font-semibold hover:bg-accent/90 transition-all shadow-glow-white active:scale-95"
+            className={`flex items-center gap-1.5 rounded-full bg-accent text-accent-fg text-xs font-semibold hover:bg-accent/90 transition-all shadow-glow-white active:scale-95 ${
+              embedded ? 'ml-auto px-3 py-1.5' : 'px-3.5 py-1.5'
+            }`}
           >
             <Plus className="w-3.5 h-3.5" /> New record
           </button>
@@ -261,12 +273,12 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
       </div>
 
       {/* Scrollable Content */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-5 pb-6 space-y-6">
+      <div className={embedded ? 'space-y-4' : 'flex-1 min-h-0 overflow-y-auto p-5 pb-6 space-y-6'}>
         {/* Header Metrics Row */}
         {headerMetrics.length > 0 && (
           <div
             onClick={() => handleWidgetClick('header_metrics')}
-            className={`grid grid-cols-2 md:grid-cols-4 gap-4 ${
+            className={`grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] ${embedded ? 'gap-2.5' : 'gap-4'} ${
               designMode
                 ? 'ring-1 ring-amber-400/40 hover:ring-2 hover:ring-amber-400 hover:shadow-glow-amber cursor-pointer rounded-2xl p-2 transition-all relative group'
                 : ''
@@ -285,9 +297,9 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
                   : matchingRecords.length;
 
               return (
-                <div key={m.id} className="app-card p-4 space-y-1">
+                <div key={m.id} className={`app-card space-y-1 ${embedded ? 'p-3' : 'p-4'}`}>
                   <span className="text-xs text-neutral-400 font-medium">{m.label}</span>
-                  <div className="text-2xl font-bold text-white tracking-tight">
+                  <div className={`${embedded ? 'text-xl' : 'text-2xl'} font-bold text-white tracking-tight`}>
                     {m.aggregation === 'sum' ? `$${count.toLocaleString()}` : count}
                   </div>
                 </div>
@@ -352,6 +364,7 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
               conversions={effectiveSchema?.convert}
               onConvert={onConvertRecord}
               cardFields={activeView.card_fields}
+              paged={embedded}
             />
           </div>
         )}
@@ -372,7 +385,7 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
               </span>
             )}
             <div className="p-3 border-b border-white/10 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 bg-white/5 px-3 py-1.5 rounded-xl border border-white/10 text-xs w-64">
+              <div className="flex items-center gap-2 bg-white/5 px-3 py-1.5 rounded-xl border border-white/10 text-xs w-64 max-w-full min-w-0">
                 <Search className="w-3.5 h-3.5 text-neutral-400" />
                 <input
                   type="text"
@@ -387,6 +400,7 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
               </span>
             </div>
 
+            <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-white/10 bg-white/[0.02] text-neutral-400 font-medium">
@@ -443,6 +457,7 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
                 )}
               </tbody>
             </table>
+            </div>
           </div>
         )}
 
@@ -450,7 +465,7 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
         {activeView?.type === 'media_gallery' && (
           <div
             onClick={() => handleWidgetClick(activeView.id)}
-            className={`grid grid-cols-1 md:grid-cols-3 gap-5 ${
+            className={`grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] ${embedded ? 'gap-3' : 'gap-5'} ${
               designMode
                 ? 'ring-1 ring-amber-400/40 hover:ring-2 hover:ring-amber-400 hover:shadow-glow-amber cursor-pointer rounded-2xl p-2 transition-all relative group'
                 : ''
@@ -462,7 +477,7 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
               </span>
             )}
             {records.length === 0 && (
-              <div className="md:col-span-3 p-8 text-center text-xs text-neutral-500 italic border border-dashed border-white/10 rounded-2xl">
+              <div className="col-span-full p-8 text-center text-xs text-neutral-500 italic border border-dashed border-white/10 rounded-2xl">
                 No media yet. Use "New record" to add one.
               </div>
             )}

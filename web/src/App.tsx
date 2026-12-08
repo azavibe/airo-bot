@@ -1894,6 +1894,12 @@ export const App: React.FC = () => {
                   bottomDock={dockElement}
                   onQuickAction={isGuest ? undefined : askTeam}
                   onConvertRecord={isGuest ? undefined : convertRecord}
+                  pending={approvals
+                    .filter((a) => a.status === 'pending' && a.app_slug)
+                    .reduce<Record<string, number>>((acc, a) => {
+                      acc[a.app_slug!] = (acc[a.app_slug!] ?? 0) + 1;
+                      return acc;
+                    }, {})}
                   showCards={appsHome}
                   onShowCards={() => {
                     setAppsHome(true);

@@ -76,8 +76,11 @@ export const TopBar: React.FC<TopBarProps> = ({
   // Traffic lights sit over the page only in the macOS app.
   const lights = !!win && mac;
   // Over the sidebar: the shell's padding (16px) plus the sidebar, which is
-  // 3 of the main grid's 12 columns (14px gaps) or a 68px rail.
-  const overSidebar = sidebarCollapsed ? undefined : 'calc((100vw - 186px) / 4 + 44px)';
+  // 3 of the main grid's 12 columns (14px gaps). Shrunk to its 68px rail,
+  // the logo and name hide and the three buttons sit over the rail.
+  const rail = sidebarCollapsed && !lights;
+  const overSidebar = sidebarCollapsed ? (rail ? '88px' : undefined) : 'calc((100vw - 186px) / 4 + 44px)';
+  const railButton = rail ? 'md:w-6' : '';
   const iconButton =
     'w-7 h-7 flex-shrink-0 rounded-lg flex items-center justify-center text-neutral-400 hover:text-white hover:bg-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40';
 
@@ -91,7 +94,9 @@ export const TopBar: React.FC<TopBarProps> = ({
     >
       <div
         data-tauri-drag-region
-        className={`flex items-center gap-1 min-w-0 pr-1 md:w-[var(--over-sidebar)] ${lights ? '' : 'pl-3 md:pl-4'}`}
+        className={`flex items-center gap-1 min-w-0 pr-1 md:w-[var(--over-sidebar)] ${lights ? '' : 'pl-3 md:pl-4'} ${
+          rail ? 'md:!pl-3 md:!pr-0 md:gap-0.5' : ''
+        }`}
         style={
           {
             paddingLeft: lights ? 76 : undefined,
@@ -105,13 +110,18 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         )}
         {!lights && (
-          <img src="/assets/airobot-logo.svg" alt="" className="w-4 h-4 opacity-80 pointer-events-none" draggable={false} />
+          <img
+            src="/assets/airobot-logo.svg"
+            alt=""
+            className={`w-4 h-4 opacity-80 pointer-events-none ${rail ? 'md:hidden' : ''}`}
+            draggable={false}
+          />
         )}
-        <span data-tauri-drag-region className="ml-1 mr-2 text-[12px] font-medium text-neutral-400 truncate">
+        <span data-tauri-drag-region className={`ml-1 mr-2 text-[12px] font-medium text-neutral-400 truncate ${rail ? 'md:hidden' : ''}`}>
           Airobot
         </span>
         {onNewOffice && (
-          <button type="button" onClick={onNewOffice} className={iconButton} title={t('New office')} aria-label={t('New office')}>
+          <button type="button" onClick={onNewOffice} className={`${iconButton} ${railButton}`} title={t('New office')} aria-label={t('New office')}>
             <span className="w-[18px] h-[18px] rounded-full bg-accent text-accent-fg flex items-center justify-center">
               <Plus className="w-3 h-3 stroke-[2.5]" />
             </span>
@@ -121,19 +131,19 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onOpenSearch}
-            className={iconButton}
+            className={`${iconButton} ${railButton}`}
             title={`${t('Search')} (${mac ? '⌘K' : 'Ctrl K'})`}
             aria-label={t('Search')}
           >
             <Search className="w-4 h-4" />
           </button>
         )}
-        <span data-tauri-drag-region className="flex-1 self-stretch" />
+        <span data-tauri-drag-region className={`flex-1 self-stretch ${rail ? 'md:hidden' : ''}`} />
         {onToggleSidebar && (
           <button
             type="button"
             onClick={onToggleSidebar}
-            className={`${iconButton} hidden md:flex`}
+            className={`${iconButton} ${railButton} hidden md:flex`}
             title={sidebarCollapsed ? t('Show the sidebar') : t('Shrink the sidebar to icons')}
             aria-label={sidebarCollapsed ? t('Show the sidebar') : t('Shrink the sidebar to icons')}
           >
@@ -157,7 +167,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           >
             <ListChecks className="w-4 h-4" />
             {approvalsCount > 0 && (
-              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-accent text-accent-fg text-[10.5px] font-semibold flex items-center justify-center">
+              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-white text-page text-[10.5px] font-semibold flex items-center justify-center">
                 {approvalsCount > 99 ? '99+' : approvalsCount}
               </span>
             )}

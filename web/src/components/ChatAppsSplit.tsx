@@ -96,7 +96,7 @@ export const ChatAppsSplit: React.FC<{ chat: React.ReactNode; apps: React.ReactN
       <div
         key={id}
         {...dropTarget(id)}
-        className={`relative h-full min-h-0 ${
+        className={`relative h-full min-h-0 min-w-0 ${
           // On a phone, the chat only.
           id === 'apps' ? 'hidden md:block' : 'block'
         } ${

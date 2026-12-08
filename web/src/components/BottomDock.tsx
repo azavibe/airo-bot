@@ -573,7 +573,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                 key: 'approvals',
                 label: t('Approvals'),
                 icon: <ListChecks className="w-4 h-4" />,
-                meta: pendingApprovalsCount > 0 ? String(pendingApprovalsCount) : null,
+                meta: null,
                 run: () => onChangeTab('approvals'),
               },
               ...(onOpenOfficeSection
@@ -647,13 +647,10 @@ export const BottomDock: React.FC<BottomDockProps> = ({
             className={`relative w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
               menuOpen ? 'bg-white/15 text-white' : 'text-neutral-400 hover:text-white hover:bg-white/10'
             }`}
-            title={pendingApprovalsCount > 0 ? t('Menu ({n} approvals waiting)', { n: pendingApprovalsCount }) : t('Menu')}
-            aria-label={pendingApprovalsCount > 0 ? t('Menu, {n} approvals waiting', { n: pendingApprovalsCount }) : t('Menu')}
+            title={t('Menu')}
+            aria-label={t('Menu')}
           >
             <Menu className="w-4 h-4" />
-            {pendingApprovalsCount > 0 && (
-              <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-accent shadow-glow-white" />
-            )}
           </button>
         </div>
         <div className="w-[1px] h-4 bg-white/15 mx-1.5 mb-2 flex-shrink-0" />
@@ -710,9 +707,10 @@ export const BottomDock: React.FC<BottomDockProps> = ({
           />
         </div>
 
-        {/* Right: live task pill & actions */}
+        {/* Right: live task pill & actions. A job waiting for an OK shows
+            in Approvals (and on its app), not here. */}
         <div className="flex items-center gap-1 flex-shrink-0 pl-1 h-8">
-          {activeAgentPlan && (
+          {activeAgentPlan && activeAgentPlan.status !== 'waiting_approval' && (
             <button
               type="button"
               onClick={() => setShowPlanPopover(!showPlanPopover)}
