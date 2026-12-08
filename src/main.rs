@@ -19,6 +19,7 @@ async fn main() {
     let config = Config::from_env();
     if std::env::args().any(|arg| arg == "--check-smtp") {
         match email::Mailer::new(config.smtp.as_ref())
+            .with_base_url(&config.app_base_url)
             .check_connection()
             .await
         {
@@ -71,7 +72,7 @@ async fn main() {
         Err(error) => tracing::error!(%error, "failed to encrypt legacy provider keys"),
     }
 
-    let mailer = email::Mailer::new(config.smtp.as_ref());
+    let mailer = email::Mailer::new(config.smtp.as_ref()).with_base_url(&config.app_base_url);
     let push = push::PushSender::new(config.vapid.as_ref()).expect("failed to configure Web Push");
     let port = config.port;
 

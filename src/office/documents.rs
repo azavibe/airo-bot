@@ -1359,15 +1359,23 @@ async fn notify_sync_failed(state: &AppState, office: Uuid, title: &str, url: &s
     .ok()
     .flatten();
     let Some((owner, email)) = owner else { return };
-    let text = format!(
-        "Airobot couldn't read “{title}” again from {url}: {why} Your bots keep answering from the last copy. It will try again tomorrow; you can also read it again, or mark it outdated, in Edit office → Documents."
-    );
+    let base = state.config.app_base_url.trim_end_matches('/');
+    let notice = crate::email::Email {
+        subject: format!("“{title}” couldn't be updated"),
+        preheader: "Your bots keep answering from the last copy.".into(),
+        heading: format!("“{title}” couldn't be updated"),
+        paragraphs: vec![
+            format!("Airobot couldn't read “{title}” again from {url}: {why}"),
+            "Your bots keep answering from the last copy, and Airobot tries again tomorrow. You can also read it again, or mark it outdated, in Edit office → Documents.".into(),
+        ],
+        button: Some(crate::email::EmailLink {
+            label: "Open Airobot".into(),
+            url: format!("{base}/"),
+        }),
+        ..Default::default()
+    };
     if let Some(email) = email.filter(|e| e.contains('@') && !e.ends_with(".local")) {
-        if let Err(error) = state
-            .mailer
-            .send_notice(&email, &format!("“{title}” couldn't be updated"), &text)
-            .await
-        {
+        if let Err(error) = state.mailer.send_notice(&email, &notice).await {
             tracing::warn!(%error, "could not email a sync failure");
         }
     }

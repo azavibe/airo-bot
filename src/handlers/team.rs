@@ -287,18 +287,26 @@ pub async fn invite(
     } else {
         "work with its bots and approve their work"
     };
-    let text = format!(
-        "{inviter} invited you to {office_name} on Airobot, to {what}.\n\n\
-         Open this link and sign in with {email} to join:\n{link}\n\n\
-         The link works for {INVITE_DAYS} days. If you didn't expect this, ignore it."
-    );
+    let invite_email = crate::email::Email {
+        subject: format!("{inviter} invited you to {office_name} on Airobot"),
+        preheader: format!("Join {office_name} on Airobot to {what}."),
+        heading: format!("Join {office_name} on Airobot"),
+        paragraphs: vec![
+            format!("{inviter} invited you to {office_name}, to {what}."),
+            format!("Accept the invitation and sign in with {email} to join."),
+        ],
+        button: Some(crate::email::EmailLink {
+            label: "Accept invitation".into(),
+            url: link.clone(),
+        }),
+        fine_print: vec![format!(
+            "The invitation works for {INVITE_DAYS} days. If you didn't expect it, you can ignore this email."
+        )],
+        ..Default::default()
+    };
     let mut emailed = false;
     if !email.ends_with(".local") {
-        match state
-            .mailer
-            .send_notice(&email, &format!("Join {office_name} on Airobot"), &text)
-            .await
-        {
+        match state.mailer.send_notice(&email, &invite_email).await {
             Ok(()) => emailed = true,
             Err(error) => tracing::warn!(%error, "could not email an invite"),
         }
