@@ -310,10 +310,27 @@ pub(crate) async fn owned_office(
     .fetch_optional(pool)
     .await?
     .ok_or(AppError::NotFound)?;
-    if ws.owner_user_id != user_id {
+    if ws.owner_user_id != user_id && !claimed_from_guest(pool, ws.owner_user_id, user_id).await? {
         return Err(AppError::Forbidden);
     }
     Ok(ws)
+}
+
+/// Whether `owner` is a guest that `user_id` signed in as: a guest's
+/// offices stay in the guest's name when the person already had an account
+/// (`guest::claim`), and are that person's to run, pause and delete.
+async fn claimed_from_guest(
+    pool: &sqlx::PgPool,
+    owner: Uuid,
+    user_id: Uuid,
+) -> Result<bool, AppError> {
+    Ok(
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND claimed_by = $2)")
+            .bind(owner)
+            .bind(user_id)
+            .fetch_one(pool)
+            .await?,
+    )
 }
 
 #[derive(Deserialize)]

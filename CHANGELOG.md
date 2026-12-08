@@ -80,6 +80,9 @@ app and the desktop app share one version number. A release is tagged
   says so.
 
 ### Fixed
+- An office made before signing in to an account you already had could be
+  seen but not stopped, renamed or deleted ("forbidden"): it stayed in the
+  guest's name. It is now yours to run like your own offices.
 - Turning on notifications on a phone never finished: it waited for a
   service worker the app never registered.
 - The desktop window remembers how it was when you closed it: its size,
@@ -116,6 +119,9 @@ app and the desktop app share one version number. A release is tagged
   and saving again replaces it.
 
 ### Changed
+- Emails look like Airobot: the sign-in email, notifications, invitations
+  and document notices come with the logo, a clear button and a plain-text
+  version, and the sign-in email is titled "Sign in to Airobot".
 - Light themes: status colours (waiting, errors, done) are dark enough to
   read, everywhere. Approvals look the same in every theme: black and white
   badges and cards, no yellow.

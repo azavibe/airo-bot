@@ -315,6 +315,41 @@ async fn an_existing_account_gets_the_guests_office(pool: PgPool) {
         .await
         .expect("guest");
     assert!(claimed_by.is_some());
+
+    // It stays in the guest's name, but it is Ben's to run: pause, rename
+    // and delete (each was refused with 403 before).
+    let stall_id = stall["id"].as_str().expect("id").to_string();
+    let (status, body) = api(
+        &pool,
+        "PATCH",
+        &format!("/api/offices/{stall_id}"),
+        json!({ "paused": true }),
+        &ben,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["paused"], true);
+    // Nobody else gets it that way.
+    let carol = sign_up(&pool, "carol@example.com", "carol").await;
+    let (status, _) = api(
+        &pool,
+        "POST",
+        &format!("/api/offices/{stall_id}/delete"),
+        json!({}),
+        &carol,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, body) = api(
+        &pool,
+        "POST",
+        &format!("/api/offices/{stall_id}/delete"),
+        json!({}),
+        &ben,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "deleted");
 }
 
 #[sqlx::test]

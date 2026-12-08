@@ -360,19 +360,41 @@ async fn email_open(state: &AppState) -> Result<(), sqlx::Error> {
         } else {
             format!("{} things need you in Airobot", items.len())
         };
-        let mut text = String::new();
-        for (_, title, body, href) in &items {
-            text.push_str(&format!("{title}\n{body}\n{base}{href}\n\n"));
-        }
-        text.push_str(&format!(
-            "You get these when something waits for you and you haven't seen it in Airobot.\n\
-             Turn them off: {base}/settings"
-        ));
-        match state
-            .mailer
-            .send_notification(&email, &subject, &text)
-            .await
-        {
+        let digest = crate::email::Email {
+            preheader: items
+                .iter()
+                .map(|i| i.1.as_str())
+                .collect::<Vec<_>>()
+                .join(" · "),
+            heading: if items.len() == 1 {
+                "Something is waiting for you".into()
+            } else {
+                format!("{} things are waiting for you", items.len())
+            },
+            paragraphs: vec!["Your bots need you to look at these in Airobot.".into()],
+            items: items
+                .iter()
+                .map(|(_, title, body, href)| crate::email::EmailItem {
+                    title: title.clone(),
+                    body: body.clone(),
+                    url: format!("{base}{href}"),
+                })
+                .collect(),
+            button: Some(crate::email::EmailLink {
+                label: "Open Airobot".into(),
+                url: format!("{base}/"),
+            }),
+            footer: Some(crate::email::EmailFooter {
+                text: "You get these emails when something has waited for you for a few minutes and you haven't seen it in Airobot.".into(),
+                link: Some(crate::email::EmailLink {
+                    label: "Notification settings".into(),
+                    url: format!("{base}/settings"),
+                }),
+            }),
+            subject,
+            ..Default::default()
+        };
+        match state.mailer.send_notification(&email, &digest).await {
             Ok(()) => {
                 let ids: Vec<Uuid> = items.iter().map(|i| i.0).collect();
                 sqlx::query("UPDATE notifications SET emailed_at = now(), updated_at = now() WHERE id = ANY($1)")
