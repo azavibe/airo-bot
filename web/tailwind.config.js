@@ -18,6 +18,15 @@ export default {
         page: 'rgb(var(--c-bg) / <alpha-value>)',
         surface: 'rgb(var(--c-surface) / <alpha-value>)',
         shade: 'rgb(var(--c-shade) / <alpha-value>)',
+        // Status colours flip in light themes (see index.css), so they stay readable.
+        ...Object.fromEntries(
+          ['amber', 'red', 'emerald', 'purple', 'rose', 'violet', 'blue', 'sky', 'orange', 'green', 'yellow'].map((name) => [
+            name,
+            Object.fromEntries(
+              [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map((n) => [n, `rgb(var(--c-${name}-${n}) / <alpha-value>)`])
+            ),
+          ])
+        ),
         neutral: Object.fromEntries(
           [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map((n) => [n, `rgb(var(--c-n${n}) / <alpha-value>)`])
         ),

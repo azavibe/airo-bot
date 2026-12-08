@@ -53,6 +53,8 @@ interface AppsHubProps {
   onLooksChanged?: (looks: Record<string, AppLook>) => void;
   onImported?: (target: AppTarget) => void;
   onNotice?: (kind: 'ok' | 'error', text: string) => void;
+  /** Approvals waiting on each app, by slug. */
+  pending?: Record<string, number>;
 }
 
 export const AppsHub: React.FC<AppsHubProps> = ({
@@ -86,6 +88,7 @@ export const AppsHub: React.FC<AppsHubProps> = ({
   onLooksChanged,
   onImported,
   onNotice,
+  pending,
 }) => {
   const [provisioning, setProvisioning] = useState<string | null>(null);
   const archivedApps = allApps.filter((a) => !!a.archived_at);
@@ -291,6 +294,7 @@ export const AppsHub: React.FC<AppsHubProps> = ({
             apps={apps}
             looks={looks}
             counts={Object.fromEntries(apps.map((a) => [a.slug, records[a.slug]?.length ?? a.record_count]))}
+            pending={pending}
             showContacts={!!onOpenContacts}
             officeId={officeId}
             canEdit={canEdit}

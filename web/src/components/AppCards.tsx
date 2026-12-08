@@ -121,6 +121,8 @@ export const AppCards: React.FC<{
   looks?: Record<string, AppLook> | null;
   /** Records each app holds, where known. */
   counts?: Record<string, number | undefined>;
+  /** Approvals waiting on each app, by slug (a badge on its icon). */
+  pending?: Record<string, number>;
   /** Shows the office's contacts as a card. */
   showContacts?: boolean;
   onOpen: (target: AppTarget) => void;
@@ -143,6 +145,7 @@ export const AppCards: React.FC<{
   apps,
   looks,
   counts = {},
+  pending = {},
   showContacts = false,
   onOpen,
   officeId,
@@ -264,7 +267,17 @@ export const AppCards: React.FC<{
                 onContextMenu={(e) => contextMenu.open(e, menuItems(target))}
                 className={`app-tile w-full text-left flex flex-col ${compact ? 'gap-2.5 p-3' : 'gap-3.5 p-4'}`}
               >
-                <AppIcon look={lookFor(target)} size={compact ? 34 : 44} />
+                <span className="relative inline-flex">
+                  <AppIcon look={lookFor(target)} size={compact ? 34 : 44} />
+                  {(pending[slug] ?? 0) > 0 && (
+                    <span
+                      className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-white text-page text-[10.5px] font-semibold flex items-center justify-center ring-2 ring-[rgb(var(--c-surface-2))]"
+                      title={t('{n} waiting for your OK', { n: pending[slug] })}
+                    >
+                      {pending[slug]! > 99 ? '99+' : pending[slug]}
+                    </span>
+                  )}
+                </span>
                 <span className="min-w-0 w-full">
                   <span className={`block font-semibold text-white truncate ${compact ? 'text-[12.5px]' : 'text-[14px]'}`}>
                     {nameOf(target)}

@@ -276,6 +276,8 @@ pub struct ApprovalView {
     pub created_ago: String,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub reason: Option<String>,
+    /// The app whose record it would change, if any.
+    pub app_slug: Option<String>,
 }
 
 pub struct AgentChoice {
@@ -1280,6 +1282,8 @@ struct ApprovalRow {
     task_title: Option<String>,
     task_thread_id: Option<Uuid>,
     last_message: Option<String>,
+    /// The app whose record the approval would change, if any.
+    app_slug: Option<String>,
 }
 
 /// GET /approvals — List pending approval items ("Needs your OK")
@@ -1296,10 +1300,12 @@ pub async fn list_approvals(
     // approval in this one query (two queries per card before).
     let raw_approvals = sqlx::query_as::<_, ApprovalRow>(
         "SELECT a.*, t.title AS task_title, t.thread_id AS task_thread_id,
-                last.body AS last_message
+                last.body AS last_message, ap.slug AS app_slug
          FROM approvals a
          JOIN workspaces w ON w.id = a.workspace_id AND w.deleted_at IS NULL
          LEFT JOIN tasks t ON t.id = a.task_id AND t.deleted_at IS NULL
+         LEFT JOIN office_records r ON r.id = a.record_id
+         LEFT JOIN office_apps ap ON ap.id = r.app_id
          LEFT JOIN LATERAL (
              SELECT n.body FROM notes n
              WHERE n.thread_id = t.thread_id AND n.deleted_at IS NULL
@@ -1332,6 +1338,7 @@ pub async fn list_approvals(
     let mut approval_views = Vec::new();
     for row in raw_approvals {
         let a = row.approval;
+        let app_slug = row.app_slug;
         let task_title = row.task_title.unwrap_or_else(|| "Task".to_string());
         let thread_id = row.task_thread_id;
 
@@ -1367,6 +1374,7 @@ pub async fn list_approvals(
             created_ago: time_ago(a.created_at),
             created_at: a.created_at,
             reason: a.reason,
+            app_slug,
         });
     }
 
@@ -1434,6 +1442,7 @@ pub async fn list_approvals(
                 "agent_name": av.bot_label,
                 "reason": av.reason,
                 "created_at": av.created_at,
+                "app_slug": av.app_slug,
             })).collect::<Vec<_>>()
         }))
         .into_response())

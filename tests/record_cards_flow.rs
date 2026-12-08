@@ -270,6 +270,15 @@ async fn bot_records_become_live_cards_and_changes_wait_for_an_ok(pool: PgPool) 
     .await
     .expect("approval");
     assert_eq!(waiting, 1);
+    // The inbox says which app it is about (its icon shows the count).
+    let (_, inbox) = call(&state, "GET", "/approvals", &cookie, None).await;
+    let listed = inbox["approvals"]
+        .as_array()
+        .expect("approvals")
+        .iter()
+        .find(|a| a["id"] == approval.as_str())
+        .expect("listed");
+    assert_eq!(listed["app_slug"], "leads-pipeline");
 
     // Approve with the owner's edits: their values win.
     let (status, bad) = call(

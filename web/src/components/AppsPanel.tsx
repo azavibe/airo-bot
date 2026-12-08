@@ -1,12 +1,15 @@
-import { recordTitle } from '../utils/format';
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { ArrowLeft, ChevronRight, CheckCircle2, Zap, Maximize2, Plus, Cloud } from 'lucide-react';
 import { Agent, OfficeApp, OfficeRecord, Approval, WorkspaceWallet } from '../types';
 import type { Tab } from '../App';
 import { formatCredits } from '../utils/format';
-import { KanbanBoard } from './KanbanBoard';
 import { AppCards, AppTarget } from './AppCards';
 import { SchedulePanel } from './SchedulePanel';
+
+// The same app as on the Apps page, compact; loaded when an app is opened.
+const ServerDrivenAppRenderer = lazy(() =>
+  import('./ServerDrivenAppRenderer').then((m) => ({ default: m.ServerDrivenAppRenderer }))
+);
 import { AppIcon, AppLook, lookOf } from '../utils/appLook';
 import { msg, useT } from '../i18n';
 
@@ -64,11 +67,11 @@ const ApprovalCard: React.FC<{
     }
   };
   return (
-    <div className="glass-card p-4 space-y-3 border-amber-500/20 bg-amber-500/[0.03]">
+    <div className="glass-card p-4 space-y-3 border-white/20">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-          <span className="text-[13px] font-medium text-amber-300">{t('Approval needed')}</span>
+          <div className="w-2 h-2 rounded-full bg-white animate-pulse" />
+          <span className="text-[13px] font-semibold text-white">{t('Approval needed')}</span>
         </div>
         {approval.estimated_credits != null && (
           <span className="text-[11px] text-neutral-400 font-mono">
@@ -144,38 +147,22 @@ export const AppsPanel: React.FC<AppsPanelProps> = ({
   const shown = apps.filter((a) => !a.archived_at);
   const openApp = shown.find((a) => a.slug === openSlug && a.slug === activeAppSlug) ?? null;
 
-  const preview = (app: OfficeApp) => {
-    const view = app.ui_schema?.views?.[0];
-    const rows = records[app.slug] || [];
-    if (view?.type === 'kanban') {
-      const columns = (view.columns || []).map((c: any) => (typeof c === 'string' ? c : c.label || c.key || 'Stage'));
-      return (
-        <KanbanBoard
-          paged
-          columns={columns.length > 0 ? columns : ['To do', 'Doing', 'Done']}
-          records={rows.filter((r) => r.record_type === view.record_type)}
-          recordType={view.record_type}
-          onMove={onMoveRecord}
-          onCreate={onCreateRecord}
-        />
-      );
-    }
-    if (rows.length === 0) {
-      return <p className="text-[12px] text-neutral-500 px-1 py-3">{t('Nothing here yet. Bots add records as they work.')}</p>;
-    }
-    return (
-      <ul className="max-h-[340px] overflow-y-auto no-scrollbar divide-y divide-white/[0.05]">
-        {rows.slice(0, 50).map((r) => (
-          <li key={r.id} className="flex items-center justify-between gap-2 py-2 px-1 text-[12.5px]">
-            <span className="text-neutral-200 truncate">
-              {recordTitle(r.data)}
-            </span>
-            <span className="text-[11px] text-neutral-500 flex-shrink-0">{r.status}</span>
-          </li>
-        ))}
-      </ul>
-    );
-  };
+  // An app here: its metrics, views and records, like on the Apps page,
+  // fitted to the panel (a board shows as many stages as fit).
+  const preview = (app: OfficeApp) => (
+    <Suspense fallback={<div className="h-24" />}>
+      <ServerDrivenAppRenderer
+        embedded
+        schema={app.ui_schema}
+        lastValidSchema={app.last_valid_schema}
+        records={records[app.slug] || []}
+        onUpdateRecordStatus={onMoveRecord}
+        onCreateRecord={onCreateRecord}
+        appTitle={app.title}
+        appSlug={app.slug}
+      />
+    </Suspense>
+  );
 
   return (
     <div className="w-full h-full flex flex-col select-none overflow-hidden">
@@ -196,7 +183,7 @@ export const AppsPanel: React.FC<AppsPanelProps> = ({
             >
               {t(tab)}
               {tab === 'Approvals' && pendingApprovals.length > 0 && (
-                <span className="ml-1.5 inline-flex min-w-[18px] h-[18px] px-1 items-center justify-center rounded-full bg-accent text-accent-fg text-[10.5px] font-semibold align-middle">
+                <span className="ml-1.5 inline-flex min-w-[18px] h-[18px] px-1 items-center justify-center rounded-full bg-white text-page text-[10.5px] font-semibold align-middle">
                   {pendingApprovals.length > 99 ? '99+' : pendingApprovals.length}
                 </span>
               )}
@@ -229,7 +216,7 @@ export const AppsPanel: React.FC<AppsPanelProps> = ({
             {pendingApprovals.length > 0 && (
               <button
                 onClick={() => setSubTab('Approvals')}
-                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] text-[12.5px] text-amber-200 hover:bg-amber-500/10 transition-colors"
+                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-white/20 bg-white/[0.04] text-[12.5px] font-medium text-white hover:bg-white/[0.08] transition-colors"
               >
                 <span>
                   {pendingApprovals.length === 1
@@ -286,6 +273,10 @@ export const AppsPanel: React.FC<AppsPanelProps> = ({
                 counts={Object.fromEntries(
                   shown.map((a) => [a.slug, records[a.slug]?.length ?? a.record_count])
                 )}
+                pending={pendingApprovals.reduce<Record<string, number>>((acc, a) => {
+                  if (a.app_slug) acc[a.app_slug] = (acc[a.app_slug] ?? 0) + 1;
+                  return acc;
+                }, {})}
                 showContacts={!!officeId && canEdit}
                 officeId={officeId}
                 canEdit={canEdit}

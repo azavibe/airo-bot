@@ -265,7 +265,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: <ListChecks className="w-4 h-4" />,
       meta:
         pendingApprovalsCount > 0 ? (
-          <span className="text-[11px] bg-white/15 text-white px-1.5 rounded-full font-mono">{pendingApprovalsCount}</span>
+          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-white text-page text-[10.5px] font-semibold flex items-center justify-center">{pendingApprovalsCount}</span>
         ) : null,
     },
     { tab: 'apps', label: tr('Apps'), icon: <LayoutGrid className="w-4 h-4" /> },
@@ -311,7 +311,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               {item.icon}
               {item.tab === 'approvals' && pendingApprovalsCount > 0 && (
-                <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-0.5 rounded-full bg-accent text-accent-fg text-[9px] font-semibold flex items-center justify-center">
+                <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-0.5 rounded-full bg-white text-page text-[9px] font-semibold flex items-center justify-center">
                   {pendingApprovalsCount > 9 ? '9+' : pendingApprovalsCount}
                 </span>
               )}

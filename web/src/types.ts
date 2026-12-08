@@ -195,6 +195,8 @@ export interface Approval {
   workspace_id?: string;
   /** False for a viewer of that office: they see it but can't decide. */
   can_decide?: boolean;
+  /** The app whose record it would change, if any. */
+  app_slug?: string | null;
 }
 
 export interface Agent {
