@@ -1821,6 +1821,10 @@ async fn deliver_reply(
     credits: i64,
 ) {
     let pool = &state.pool;
+    // What in this answer needs the owner, who is told on their phone and
+    // by email (`notify.rs`): a job that needs them, is blocked or failed,
+    // or a question to them.
+    let mut needs: Option<(&'static str, String)> = None;
     // A job (work the bot was given, not a chat message) ends with its
     // outcome: the OUTCOME line becomes an italic line, and the job is kept.
     let job_body;
@@ -1842,6 +1846,26 @@ async fn deliver_reply(
                 mode.job_task,
             )
             .await;
+            needs = match outcome {
+                Some(crate::office::outcome::Outcome::NeedsOk)
+                | Some(crate::office::outcome::Outcome::Blocked) => Some((
+                    "job_needs_you",
+                    if note.trim().is_empty() {
+                        task_line.to_string()
+                    } else {
+                        note.clone()
+                    },
+                )),
+                Some(crate::office::outcome::Outcome::Failed) => Some((
+                    "job_failed",
+                    if note.trim().is_empty() {
+                        task_line.to_string()
+                    } else {
+                        note.clone()
+                    },
+                )),
+                _ => None,
+            };
             job_body = match outcome {
                 Some(o) => format!("{text}\n\n{}", crate::office::outcome::line(o, &note))
                     .trim()
@@ -1974,6 +1998,23 @@ async fn deliver_reply(
         (body, Some(serde_json::Value::Array(all)))
     };
     let body = body.as_str();
+    if let Some((kind, text)) =
+        needs.or_else(|| crate::notify::question_in(body).map(|q| ("bot_question", q)))
+    {
+        let pool = pool.clone();
+        let bot = architect.name.clone();
+        tokio::spawn(async move {
+            crate::notify::bot_needs_owner(
+                &pool,
+                thread_id,
+                &Uuid::new_v4().to_string(),
+                &bot,
+                kind,
+                &text,
+            )
+            .await;
+        });
+    }
     if !mode.route || team.is_empty() {
         insert_bot_note_with_cards(
             pool,

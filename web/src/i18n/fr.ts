@@ -539,7 +539,26 @@ const words: Dictionary = {
   "The Architect is reviewing the team. Its proposals will wait for your OK in Approvals.": "L’Architecte examine l’équipe. Ses propositions attendront votre accord dans Approbations.",
   "failed": "échec",
   "working on it": "en cours",
-  "{n} waiting for your OK": "{n} attendent votre accord"
+  "{n} waiting for your OK": "{n} attendent votre accord",
+  "Notifications are on for this device.": "Les notifications sont activées sur cet appareil.",
+  "Phone notifications aren’t set up on this server yet.": "Les notifications sur téléphone ne sont pas encore configurées sur ce serveur.",
+  "Notifications could not be turned on here. Try again.": "Impossible d’activer les notifications ici. Réessayez.",
+  "Get a notification when a bot needs you": "Recevez une notification quand un bot a besoin de vous",
+  "Turn on": "Activer",
+  "Dismiss": "Ignorer",
+  "Notifications are blocked for Airobot in this browser’s settings.": "Les notifications d’Airobot sont bloquées dans les réglages de ce navigateur.",
+  "Not saved. Try again.": "Non enregistré. Réessayez.",
+  "This browser can’t show notifications. On a phone, install the Airobot app, or add Airobot to your Home Screen and open it from there.": "Ce navigateur ne peut pas afficher de notifications. Sur un téléphone, installez l’app Airobot, ou ajoutez Airobot à l’écran d’accueil et ouvrez-le depuis là.",
+  "Notifications are blocked for Airobot in this browser’s settings. Allow them there, then come back.": "Les notifications d’Airobot sont bloquées dans les réglages de ce navigateur. Autorisez-les, puis revenez.",
+  "Turn this on on each phone or computer where you want them.": "Activez-le sur chaque téléphone ou ordinateur où vous les voulez.",
+  "Notifications": "Notifications",
+  "When a bot needs your OK, asks you something, or a job is stuck, Airobot tells you.": "Quand un bot a besoin de votre accord, vous pose une question ou qu’une tâche est bloquée, Airobot vous prévient.",
+  "On this device": "Sur cet appareil",
+  "Notifications on this device": "Notifications sur cet appareil",
+  "Email isn’t set up on this server yet.": "L’e-mail n’est pas encore configuré sur ce serveur.",
+  "To {email}, when something has waited a few minutes. At most one email every 15 minutes.": "À {email}, quand quelque chose attend depuis quelques minutes. Au plus un e-mail toutes les 15 minutes.",
+  "When something has waited a few minutes. At most one email every 15 minutes.": "Quand quelque chose attend depuis quelques minutes. Au plus un e-mail toutes les 15 minutes.",
+  "Email notifications": "Notifications par e-mail"
 };
 
 export default words;

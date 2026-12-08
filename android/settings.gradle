@@ -1,0 +1,20 @@
+// The Airobot Android app: the web app in a Trusted Web Activity (Chrome
+// underneath, full screen, no address bar), so it looks and works the same
+// as the website and the desktop app, and its notifications come from Web
+// Push like any browser's. Built by .github/workflows/android.yml.
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "Airobot"
+include ":app"

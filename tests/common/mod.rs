@@ -33,6 +33,7 @@ pub fn state(pool: PgPool) -> AppState {
             connectors: Default::default(),
             web: Default::default(),
             update_feed: None,
+            android_app: None,
         }),
         mailer: Arc::new(Mailer::new(None)),
         push: Arc::new(PushSender::new(None).expect("disabled push sender")),
@@ -61,6 +62,7 @@ pub fn state_with_dev_login(pool: PgPool) -> AppState {
         connectors: Default::default(),
         web: Default::default(),
         update_feed: None,
+        android_app: None,
     });
     s
 }

@@ -11,6 +11,7 @@ import { AdminView } from './AdminView';
 import { DesktopAccount, LinkedComputers } from './SyncPanel';
 import { checkForUpdates, useUpdates } from '../state/updates';
 import { UpdateButton } from './UpdateButton';
+import { NotificationsCard } from './NotificationsCard';
 import { RefreshCw, CheckCircle2, Languages } from 'lucide-react';
 import { LANGUAGE_NAMES, UI_LANGUAGES, UiLanguage, setLanguage, useLanguage, useT } from '../i18n';
 
@@ -401,7 +402,12 @@ export const SettingsView: React.FC<SettingsViewProps> = (props) => {
                 onAuth={props.onAuth ?? (() => props.onRequireAuth())}
               />
             ) : (
-              <AccountPanel userProfile={userProfile} onRefreshProfile={props.onRefreshProfile} />
+              <>
+                <AccountPanel userProfile={userProfile} onRefreshProfile={props.onRefreshProfile} />
+                {userProfile?.authenticated && !userProfile?.local_mode && (
+                  <NotificationsCard email={userProfile.email} onNotice={props.onNotice} />
+                )}
+              </>
             )}
           </div>
         )}

@@ -539,7 +539,26 @@ const words: Dictionary = {
   "The Architect is reviewing the team. Its proposals will wait for your OK in Approvals.": "Архитектор изучает работу команды. Его предложения будут ждать вашего «ОК» в разделе «Одобрения».",
   "failed": "не получилось",
   "working on it": "в работе",
-  "{n} waiting for your OK": "Ждут вашего «ОК»: {n}"
+  "{n} waiting for your OK": "Ждут вашего «ОК»: {n}",
+  "Notifications are on for this device.": "Уведомления включены на этом устройстве.",
+  "Phone notifications aren’t set up on this server yet.": "Уведомления на телефон на этом сервере ещё не настроены.",
+  "Notifications could not be turned on here. Try again.": "Не удалось включить уведомления здесь. Попробуйте ещё раз.",
+  "Get a notification when a bot needs you": "Получать уведомление, когда вы нужны боту",
+  "Turn on": "Включить",
+  "Dismiss": "Скрыть",
+  "Notifications are blocked for Airobot in this browser’s settings.": "Уведомления Airobot заблокированы в настройках этого браузера.",
+  "Not saved. Try again.": "Не сохранено. Попробуйте ещё раз.",
+  "This browser can’t show notifications. On a phone, install the Airobot app, or add Airobot to your Home Screen and open it from there.": "Этот браузер не умеет показывать уведомления. На телефоне установите приложение Airobot или добавьте Airobot на главный экран и откройте оттуда.",
+  "Notifications are blocked for Airobot in this browser’s settings. Allow them there, then come back.": "Уведомления Airobot заблокированы в настройках этого браузера. Разрешите их там и вернитесь.",
+  "Turn this on on each phone or computer where you want them.": "Включите это на каждом телефоне или компьютере, где они вам нужны.",
+  "Notifications": "Уведомления",
+  "When a bot needs your OK, asks you something, or a job is stuck, Airobot tells you.": "Когда боту нужно ваше согласие, у него есть вопрос или задача застряла, Airobot сообщит вам.",
+  "On this device": "На этом устройстве",
+  "Notifications on this device": "Уведомления на этом устройстве",
+  "Email isn’t set up on this server yet.": "Почта на этом сервере ещё не настроена.",
+  "To {email}, when something has waited a few minutes. At most one email every 15 minutes.": "На {email}, когда что-то ждёт уже несколько минут. Не чаще одного письма в 15 минут.",
+  "When something has waited a few minutes. At most one email every 15 minutes.": "Когда что-то ждёт уже несколько минут. Не чаще одного письма в 15 минут.",
+  "Email notifications": "Уведомления по почте"
 };
 
 export default words;

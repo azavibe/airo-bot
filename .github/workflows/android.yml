@@ -1,0 +1,174 @@
+# Builds the Airobot Android app (android/): the web app full screen, with
+# its notifications, as an APK to install on a phone.
+#
+# - Pull requests that change android/ check that it still builds.
+# - "Run workflow" on the Actions tab builds it for a site (default
+#   https://airo-bot.com). The APK is in the run's artifacts.
+# - Publishing a release v<version> (or pushing that tag) also attaches
+#   airobot-<version>.apk to the release.
+#
+# Signing: with the repository secrets ANDROID_KEYSTORE_BASE64 (a keystore,
+# base64), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and
+# ANDROID_KEY_PASSWORD, every build is signed with that key, so a new APK
+# installs over the last one. Without them, a key made for that run signs
+# it: it installs, but the next one has to replace it (uninstall first).
+# The run's summary shows the key's SHA-256 fingerprint; set it on the
+# server as ANDROID_CERT_SHA256 so the app opens without an address bar
+# (deploy/README.md).
+name: Android App
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: "Airobot site the app opens (https)"
+        required: false
+        default: "https://airo-bot.com"
+  push:
+    tags: ["v*", "V*", "[0-9]*"]
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.release.target_commitish || '' }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Version and site
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_URL: ${{ github.event.inputs.app_url }}
+        run: |
+          case "$EVENT" in
+            release) tag="$RELEASE_TAG" ;;
+            push) tag="$REF_NAME" ;;
+            *) tag="" ;;
+          esac
+          if [ -n "$tag" ]; then
+            version=$(printf '%s' "$tag" | sed -E 's/^[vV]?\.?//')
+          else
+            version=$(node -p "require('./web/package.json').version")
+          fi
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "::error::\"$version\" is not a version like 1.2.3"
+            exit 1
+          fi
+          IFS=. read -r major minor patch <<< "$(printf '%s' "$version" | sed -E 's/[^0-9.].*$//')"
+          code=$(( major * 1000000 + minor * 1000 + patch ))
+          url="${INPUT_URL:-https://airo-bot.com}"
+          case "$url" in
+            https://*) ;;
+            *) echo "::error::The site must start with https://"; exit 1 ;;
+          esac
+          {
+            echo "tag=$tag"
+            echo "version=$version"
+            echo "code=$code"
+            echo "url=$url"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Signing key
+        id: key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          keystore="$RUNNER_TEMP/airobot.keystore"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$keystore"
+            store_pass="$KEYSTORE_PASSWORD"; alias="$KEY_ALIAS"; key_pass="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+            echo "kind=release" >> "$GITHUB_OUTPUT"
+          else
+            store_pass=$(openssl rand -hex 16); alias=airobot; key_pass="$store_pass"
+            echo "::add-mask::$store_pass"
+            keytool -genkeypair -keystore "$keystore" -storepass "$store_pass" -keypass "$key_pass" \
+              -alias "$alias" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Airobot" >/dev/null
+            echo "kind=throwaway" >> "$GITHUB_OUTPUT"
+          fi
+          {
+            echo "ANDROID_KEYSTORE=$keystore"
+            echo "ANDROID_KEYSTORE_PASSWORD=$store_pass"
+            echo "ANDROID_KEY_ALIAS=$alias"
+            echo "ANDROID_KEY_PASSWORD=$key_pass"
+          } >> "$GITHUB_ENV"
+          fingerprint=$(keytool -list -v -keystore "$keystore" -storepass "$store_pass" -alias "$alias" \
+            | sed -n 's/^[[:space:]]*SHA256: //p' | head -1)
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        working-directory: android
+        run: >-
+          gradle assembleRelease --no-daemon --stacktrace
+          -PappUrl="${{ steps.version.outputs.url }}"
+          -PversionName="${{ steps.version.outputs.version }}"
+          -PversionCode="${{ steps.version.outputs.code }}"
+
+      - name: Name the APK
+        id: apk
+        run: |
+          apk="airobot-${{ steps.version.outputs.version }}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          echo "file=$apk" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Airobot for Android ${{ steps.version.outputs.version }}"
+            echo
+            echo "Opens ${{ steps.version.outputs.url }}. Download it from this run's artifacts, open it on the phone and allow installing from this source."
+            echo
+            if [ "${{ steps.key.outputs.kind }}" = "release" ]; then
+              echo "Signed with the release key. Its SHA-256 fingerprint, for ANDROID_CERT_SHA256 on the server:"
+            else
+              echo "Signed with a key made for this run (no ANDROID_KEYSTORE_BASE64 secret), so the next build won't install over it. Its fingerprint, for ANDROID_CERT_SHA256 on the server until then:"
+            fi
+            echo
+            echo '```'
+            echo "${{ steps.key.outputs.fingerprint }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: airobot-android-${{ steps.version.outputs.version }}
+          path: ${{ steps.apk.outputs.file }}
+          if-no-files-found: error
+
+      - name: Attach to the release
+        if: steps.version.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${{ steps.apk.outputs.file }}" --clobber
+          else
+            echo "::notice::No release named $TAG yet; the APK is in this run's artifacts."
+          fi

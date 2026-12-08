@@ -10,6 +10,8 @@ use crate::config::SmtpConfig;
 pub struct Mailer {
     transport: Option<AsyncSmtpTransport<Tokio1Executor>>,
     from: String,
+    /// Notifications' sender; sign-in mail's when unset.
+    notify_from: Option<String>,
 }
 
 impl Mailer {
@@ -40,11 +42,13 @@ impl Mailer {
                 Mailer {
                     transport: Some(transport),
                     from: cfg.from.clone(),
+                    notify_from: cfg.notify_from.clone(),
                 }
             }
             None => Mailer {
                 transport: None,
                 from: "Air <noreply@airo-bot.com>".to_string(),
+                notify_from: None,
             },
         }
     }
@@ -76,6 +80,52 @@ impl Mailer {
             .from
             .parse()
             .map_err(|e| format!("invalid SMTP_FROM address: {e}"))?;
+        let email = Message::builder()
+            .from(from)
+            .to(to)
+            .subject(subject)
+            .body(text.to_string())
+            .map_err(|e| format!("failed to build email: {e}"))?;
+        transport
+            .send(email)
+            .await
+            .map(|_| ())
+            .map_err(|e| format!("failed to send email: {e}"))
+    }
+
+    /// Whether mail can actually be sent (SMTP is set up).
+    pub fn configured(&self) -> bool {
+        self.transport.is_some()
+    }
+
+    /// A notification email (what needs the person), plain text, from
+    /// `NOTIFY_FROM` when set.
+    pub async fn send_notification(
+        &self,
+        to_email: &str,
+        subject: &str,
+        text: &str,
+    ) -> Result<(), String> {
+        if crate::guest::is_guest_address(to_email) {
+            return Ok(());
+        }
+        let Some(transport) = &self.transport else {
+            tracing::info!(
+                email = to_email,
+                subject,
+                "SMTP not configured; notification not emailed"
+            );
+            return Ok(());
+        };
+        let to: Mailbox = to_email
+            .parse()
+            .map_err(|e| format!("invalid recipient address: {e}"))?;
+        let from: Mailbox = self
+            .notify_from
+            .as_deref()
+            .unwrap_or(&self.from)
+            .parse()
+            .map_err(|e| format!("invalid NOTIFY_FROM address: {e}"))?;
         let email = Message::builder()
             .from(from)
             .to(to)
@@ -174,6 +224,7 @@ mod tests {
             username: "test".into(),
             password: "test".into(),
             from: "Air <test@example.com>".into(),
+            notify_from: None,
         }));
         assert!(mailer
             .send_magic_link("test@example.com", "https://example.com/test")

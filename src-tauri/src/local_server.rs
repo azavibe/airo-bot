@@ -226,6 +226,7 @@ pub async fn start(paths: &LocalPaths, local_ai: LocalAi) -> Result<LocalServer,
         web: airobot::web::WebLimits::from_env(true),
         // "Check for updates" in the app's Settings and title bar.
         update_feed: airobot::config::update_feed_from_env(),
+        android_app: None,
     };
     let (note_sender, _) = tokio::sync::broadcast::channel(256);
     let state = airobot::state::AppState {

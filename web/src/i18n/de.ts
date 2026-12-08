@@ -539,7 +539,26 @@ const words: Dictionary = {
   "The Architect is reviewing the team. Its proposals will wait for your OK in Approvals.": "Der Architekt prüft das Team. Seine Vorschläge warten in Freigaben auf dein OK.",
   "failed": "fehlgeschlagen",
   "working on it": "läuft",
-  "{n} waiting for your OK": "{n} warten auf dein OK"
+  "{n} waiting for your OK": "{n} warten auf dein OK",
+  "Notifications are on for this device.": "Benachrichtigungen sind auf diesem Gerät an.",
+  "Phone notifications aren’t set up on this server yet.": "Handy-Benachrichtigungen sind auf diesem Server noch nicht eingerichtet.",
+  "Notifications could not be turned on here. Try again.": "Benachrichtigungen konnten hier nicht eingeschaltet werden. Versuchen Sie es erneut.",
+  "Get a notification when a bot needs you": "Benachrichtigung erhalten, wenn ein Bot Sie braucht",
+  "Turn on": "Einschalten",
+  "Dismiss": "Schließen",
+  "Notifications are blocked for Airobot in this browser’s settings.": "Benachrichtigungen von Airobot sind in den Einstellungen dieses Browsers blockiert.",
+  "Not saved. Try again.": "Nicht gespeichert. Versuchen Sie es erneut.",
+  "This browser can’t show notifications. On a phone, install the Airobot app, or add Airobot to your Home Screen and open it from there.": "Dieser Browser kann keine Benachrichtigungen anzeigen. Installieren Sie auf dem Handy die Airobot-App oder legen Sie Airobot auf den Home-Bildschirm und öffnen Sie es von dort.",
+  "Notifications are blocked for Airobot in this browser’s settings. Allow them there, then come back.": "Benachrichtigungen von Airobot sind in den Einstellungen dieses Browsers blockiert. Erlauben Sie sie dort und kommen Sie zurück.",
+  "Turn this on on each phone or computer where you want them.": "Schalten Sie das auf jedem Handy oder Computer ein, auf dem Sie sie möchten.",
+  "Notifications": "Benachrichtigungen",
+  "When a bot needs your OK, asks you something, or a job is stuck, Airobot tells you.": "Wenn ein Bot Ihr OK braucht, Sie etwas fragt oder ein Auftrag hängt, sagt Airobot Ihnen Bescheid.",
+  "On this device": "Auf diesem Gerät",
+  "Notifications on this device": "Benachrichtigungen auf diesem Gerät",
+  "Email isn’t set up on this server yet.": "E-Mail ist auf diesem Server noch nicht eingerichtet.",
+  "To {email}, when something has waited a few minutes. At most one email every 15 minutes.": "An {email}, wenn etwas ein paar Minuten gewartet hat. Höchstens eine E-Mail alle 15 Minuten.",
+  "When something has waited a few minutes. At most one email every 15 minutes.": "Wenn etwas ein paar Minuten gewartet hat. Höchstens eine E-Mail alle 15 Minuten.",
+  "Email notifications": "E-Mail-Benachrichtigungen"
 };
 
 export default words;

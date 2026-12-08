@@ -71,3 +71,9 @@ backups/
 
 # The server update log (deploy/update.sh)
 update.log
+
+# Android app (android/): Gradle output and signing keys
+android/.gradle/
+android/local.properties
+*.keystore
+*.jks

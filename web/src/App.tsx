@@ -28,6 +28,7 @@ import { SignupQuestion, signupQuestionAsked } from './components/SignupQuestion
 import { GuestBanner } from './components/GuestWelcome';
 import { Theme, applyTheme, cacheTheme, loadCachedTheme, normalizeTheme, reapplyTheme, watchSystemMode } from './utils/theme';
 import { VoiceSettings, loadVoiceSettings, speak, warmUpVoice } from './utils/voice';
+import { enablePush, pushSupported, registerServiceWorker } from './utils/push';
 import {
   Thread,
   Note,
@@ -87,6 +88,8 @@ const tabFromPath = (path: string): Tab => {
     return 'settings';
   return 'chat';
 };
+
+const roomFromUrl = (): string | null => new URLSearchParams(window.location.search).get('room');
 
 const appSlugFromPath = (path: string): string | null => {
   const match = path.match(/^\/apps\/([^/]+)/);
@@ -235,7 +238,8 @@ export const App: React.FC = () => {
   // Data State
   const [threads, setThreads] = useState<Thread[]>([]);
   const [offices, setOffices] = useState<Office[]>([]);
-  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  // A notification opens its chat: /chat?room=<id> (src/notify.rs).
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(roomFromUrl);
   const [notes, setNotes] = useState<Note[]>([]);
   const [apps, setApps] = useState<OfficeApp[]>([]);
   const [activeAppSlug, setActiveAppSlug] = useState<string | null>(() =>
@@ -258,6 +262,11 @@ export const App: React.FC = () => {
 
     const onPopState = () => {
       const nextPath = window.location.pathname;
+      const room = roomFromUrl();
+      if (room) {
+        setActiveThreadId(room);
+        window.history.replaceState(null, '', nextPath);
+      }
       setActiveTab(tabFromPath(nextPath));
       setSettingsSection(settingsSectionFromPath(nextPath));
       const slug = appSlugFromPath(nextPath);
@@ -265,7 +274,21 @@ export const App: React.FC = () => {
       setAppsHome(!slug);
     };
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    if (roomFromUrl()) window.history.replaceState(null, '', path);
+    // A tapped notification in a window that is already open: the service
+    // worker asks the app to go there, without a reload.
+    const onWorkerMessage = (event: MessageEvent) => {
+      const href = event.data?.type === 'air:open' ? event.data.href : null;
+      if (typeof href !== 'string' || !href.startsWith('/') || href.startsWith('//')) return;
+      window.history.pushState(null, '', href);
+      onPopState();
+    };
+    void registerServiceWorker();
+    if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', onWorkerMessage);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      if ('serviceWorker' in navigator) navigator.serviceWorker.removeEventListener('message', onWorkerMessage);
+    };
   }, []);
 
   useEffect(() => {
@@ -355,8 +378,7 @@ export const App: React.FC = () => {
     if (
       !dismissed &&
       isMobile &&
-      'Notification' in window &&
-      'serviceWorker' in navigator &&
+      pushSupported() &&
       Notification.permission === 'default'
     ) {
       setShowPushBanner(true);
@@ -371,55 +393,15 @@ export const App: React.FC = () => {
   };
 
   const handleEnablePush = async () => {
-    try {
-      const perm = await Notification.requestPermission();
-      if (perm !== 'granted') {
-        dismissPushBanner();
-        return;
-      }
-
-      const reg = await navigator.serviceWorker.ready.catch(() => navigator.serviceWorker.register('/sw.js'));
-      const pkRes = await fetch('/push/public-key');
-      if (pkRes.ok) {
-        const pkData = await pkRes.json();
-        const pubKey = pkData.public_key;
-        if (pubKey) {
-          const padding = '='.repeat((4 - (pubKey.length % 4)) % 4);
-          const base64 = (pubKey + padding).replace(/-/g, '+').replace(/_/g, '/');
-          const rawData = window.atob(base64);
-          const applicationServerKey = new Uint8Array(rawData.length);
-          for (let i = 0; i < rawData.length; ++i) {
-            applicationServerKey[i] = rawData.charCodeAt(i);
-          }
-
-          const sub = await reg.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey,
-          });
-          const jsonSub = sub.toJSON();
-          await fetch('/push/subscriptions', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              endpoint: sub.endpoint,
-              keys: {
-                p256dh: jsonSub.keys?.p256dh || '',
-                auth: jsonSub.keys?.auth || '',
-              },
-            }),
-          });
-          setPushStatusMsg('Push notifications enabled.');
-          setTimeout(dismissPushBanner, 2500);
-          return;
-        }
-      }
-      dismissPushBanner();
-      showError('Push notifications are not available on this server yet.');
-    } catch (err) {
-      console.warn('Push registration error:', err);
-      dismissPushBanner();
-      showError('Could not enable push notifications on this browser.');
+    const result = await enablePush();
+    if (result === 'on') {
+      setPushStatusMsg(tr('Notifications are on for this device.'));
+      setTimeout(dismissPushBanner, 2500);
+      return;
     }
+    dismissPushBanner();
+    if (result === 'unavailable') showError(tr('Phone notifications aren’t set up on this server yet.'));
+    else if (result === 'error') showError(tr('Notifications could not be turned on here. Try again.'));
   };
 
   const handleTabChange = (tab: Tab) => {
@@ -1660,24 +1642,24 @@ export const App: React.FC = () => {
 
       {/* 1-Tap Mobile Push Notification Banner */}
       {showPushBanner && (
-        <div className="mb-2 px-3.5 py-2 rounded-xl bg-purple-950/80 border border-purple-500/30 backdrop-blur-md flex items-center justify-between text-xs text-purple-200 animate-fade-in flex-shrink-0">
+        <div className="mb-2 px-3.5 py-2 rounded-xl bg-white/[0.06] border border-white/10 backdrop-blur-md flex items-center justify-between gap-2 text-xs text-neutral-300 animate-fade-in flex-shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <Bell className="w-3.5 h-3.5 text-purple-400 flex-shrink-0" />
-            <span className="truncate">{pushStatusMsg || 'Get notified when an approval is waiting'}</span>
+            <Bell className="w-3.5 h-3.5 text-white flex-shrink-0" />
+            <span className="truncate">{pushStatusMsg || tr('Get a notification when a bot needs you')}</span>
           </div>
           <div className="flex items-center gap-2 flex-shrink-0">
             {!pushStatusMsg && (
               <button
                 onClick={handleEnablePush}
-                className="px-2.5 py-0.5 rounded-full bg-accent text-accent-fg font-semibold text-xs hover:bg-accent/90 shadow-glow-white transition-all active:scale-95"
+                className="px-2.5 py-0.5 rounded-full bg-white text-page font-semibold text-xs hover:bg-white/90 transition-all active:scale-95"
               >
-                Enable
+                {tr('Turn on')}
               </button>
             )}
             <button
               onClick={dismissPushBanner}
-              aria-label="Dismiss"
-              className="text-purple-400 hover:text-white p-0.5"
+              aria-label={tr('Dismiss')}
+              className="text-neutral-400 hover:text-white p-0.5"
             >
               <X className="w-3.5 h-3.5" />
             </button>

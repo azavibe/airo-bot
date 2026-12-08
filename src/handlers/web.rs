@@ -1651,12 +1651,18 @@ struct NotificationRow {
     created_at: DateTime<Utc>,
     thread_title: Option<String>,
     agent_name: Option<String>,
+    /// A notification's own words and link, when it has them.
+    title: Option<String>,
+    body: Option<String>,
+    href: Option<String>,
 }
 
 #[derive(Serialize)]
 struct NotificationItem {
     id: Uuid,
     kind: String,
+    /// The push notification's title.
+    title: String,
     message: String,
     href: String,
     unread: bool,
@@ -1665,6 +1671,7 @@ struct NotificationItem {
 
 fn notification_item(row: NotificationRow) -> NotificationItem {
     let message = match row.kind.as_str() {
+        _ if row.body.is_some() => row.body.clone().unwrap_or_default(),
         "agent_quiet" => format!(
             "Agent {} has been quiet for more than 24 hours",
             row.agent_name.as_deref().unwrap_or("unknown")
@@ -1684,13 +1691,15 @@ fn notification_item(row: NotificationRow) -> NotificationItem {
         _ => "Air has an update for you".to_string(),
     };
     let href = match row.target_type.as_str() {
-        "thread" => format!("/t/{}", row.target_id),
+        _ if row.href.is_some() => row.href.clone().unwrap_or_default(),
+        "thread" => format!("/chat?room={}", row.target_id),
         "agent" => "/settings/agents".to_string(),
         _ => "/notifs".to_string(),
     };
     NotificationItem {
         id: row.id,
         kind: row.kind,
+        title: row.title.unwrap_or_else(|| "Airobot".to_string()),
         message,
         href,
         unread: row.read_at.is_none(),
@@ -1705,7 +1714,7 @@ pub(crate) async fn deliver_notification(
     let row = sqlx::query_as::<_, NotificationRow>(
         "SELECT n.id, n.user_id, n.kind, n.target_type, n.target_id, n.read_at, n.created_at,
                 t.title AS thread_title,
-                a.name AS agent_name
+                a.name AS agent_name, n.title, n.body, n.href
          FROM notifications n
          LEFT JOIN threads t ON n.target_type = 'thread' AND t.id = n.target_id
          LEFT JOIN agents a ON n.target_type = 'agent' AND a.id = n.target_id
@@ -1721,7 +1730,7 @@ pub(crate) async fn deliver_notification(
     let item = notification_item(row);
     if state
         .push
-        .send_to_user(&state.pool, user_id, "Air", &item.message, &item.href)
+        .send_to_user(&state.pool, user_id, &item.title, &item.message, &item.href)
         .await
     {
         sqlx::query(
@@ -1750,7 +1759,7 @@ pub async fn notifications(
     let rows = sqlx::query_as::<_, NotificationRow>(
         "SELECT n.id, n.user_id, n.kind, n.target_type, n.target_id, n.read_at, n.created_at,
                 t.title AS thread_title,
-                a.name AS agent_name
+                a.name AS agent_name, n.title, n.body, n.href
          FROM notifications n
          LEFT JOIN threads t ON n.target_type = 'thread' AND t.id = n.target_id
          LEFT JOIN agents a ON n.target_type = 'agent' AND a.id = n.target_id
@@ -1826,24 +1835,55 @@ pub async fn mark_all_notifications_read(
 
 // ---------- Web Push ----------
 
-const SERVICE_WORKER: &str = r#"self.addEventListener('push', (event) => {
-  let data = { title: 'Air', body: 'Air has an update for you', href: '/notifs' };
+// The service worker at /sw.js: shows a pushed notification (`notify.rs`)
+// and, when it is tapped, opens its page in Airobot, in a window that is
+// already open when there is one (the app follows it without a reload).
+const SERVICE_WORKER: &str = r#"self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener('push', (event) => {
+  let data = { title: 'Airobot', body: 'Something needs you in Airobot', href: '/' };
   if (event.data) {
     try { data = { ...data, ...event.data.json() }; } catch (_) {}
   }
   event.waitUntil(self.registration.showNotification(data.title, {
     body: data.body,
+    icon: '/icons/icon-192.png',
+    badge: '/icons/badge-96.png',
     data: { href: data.href }
   }));
 });
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const href = event.notification.data && event.notification.data.href || '/notifs';
+  const href = (event.notification.data && event.notification.data.href) || '/';
+  const url = new URL(href, self.location.origin);
+  if (url.origin !== self.location.origin) return;
   event.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
-    const existing = windows.find((client) => new URL(client.url).pathname === href);
-    return existing ? existing.focus() : clients.openWindow(href);
+    const open = windows.find((client) => new URL(client.url).origin === self.location.origin);
+    if (open) {
+      open.postMessage({ type: 'air:open', href: url.pathname + url.search });
+      return open.focus();
+    }
+    return clients.openWindow(url.href);
   }));
 });"#;
+
+/// GET /.well-known/assetlinks.json -- lets the Android app (android/)
+/// open this site full screen and show its notifications as its own: the
+/// app's id and signing key fingerprints, from `ANDROID_CERT_SHA256`.
+pub async fn android_asset_links(State(state): State<AppState>) -> Response {
+    let Some(app) = state.config.android_app.as_ref() else {
+        return (StatusCode::NOT_FOUND, Json(json!([]))).into_response();
+    };
+    Json(json!([{
+        "relation": ["delegate_permission/common.handle_all_urls"],
+        "target": {
+            "namespace": "android_app",
+            "package_name": app.package,
+            "sha256_cert_fingerprints": app.cert_sha256,
+        }
+    }]))
+    .into_response()
+}
 
 pub async fn service_worker() -> Response {
     (
