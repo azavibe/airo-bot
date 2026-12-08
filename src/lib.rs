@@ -13,6 +13,7 @@ pub mod idempotency;
 pub mod local;
 pub mod markdown;
 pub mod models;
+pub mod notify;
 pub mod office;
 pub mod openrouter;
 pub mod phone;
@@ -250,6 +251,10 @@ pub fn app(state: AppState) -> Router {
             get(handlers::web::agent_well_known),
         )
         .route("/agent.json", get(handlers::web::agent_well_known))
+        .route(
+            "/.well-known/assetlinks.json",
+            get(handlers::web::android_asset_links),
+        )
         .route("/assets/airobot-logo.svg", get(web_logo))
         .route(
             "/signin",
@@ -556,6 +561,10 @@ pub fn app(state: AppState) -> Router {
         // --- Airobot Virtual Office Routes ---
         .route("/api/me", get(handlers::auth::current_user))
         .route("/api/me/theme", put(handlers::auth::save_theme))
+        .route(
+            "/api/me/notifications",
+            get(crate::notify::get_settings).put(crate::notify::save_settings),
+        )
         .route("/api/me/language", put(handlers::auth::save_language))
         .route("/api/offices/{id}/team", get(handlers::team::team))
         .route(

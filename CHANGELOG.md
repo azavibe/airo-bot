@@ -9,6 +9,16 @@ app and the desktop app share one version number. A release is tagged
 
 
 ### Added
+- **Notifications on your phone and by email.** When a bot needs your OK
+  (a change to a record, an improvement, a server job), asks you something,
+  or a job is stuck or failed, you are told on each phone or computer where
+  you turned on Settings → Account → Notifications, and tapping it opens
+  that approval or chat. What is still waiting a few minutes later comes by
+  email too, in one message at most every 15 minutes (it can be turned off
+  there). The sender can be its own address (`NOTIFY_FROM`).
+- **Airobot for Android**: the app full screen with its own icon and
+  notifications, built by GitHub Actions with every release. Airobot can
+  also be installed from Chrome (Install app / Add to Home screen).
 - **Improve the team** (the office's menu, or the Bots page): the
   Architect looks at how the office worked (what you corrected, what you
   turned down, how the bots' jobs ended, and each bot's character) and
@@ -70,6 +80,8 @@ app and the desktop app share one version number. A release is tagged
   says so.
 
 ### Fixed
+- Turning on notifications on a phone never finished: it waited for a
+  service worker the app never registered.
 - The desktop window remembers how it was when you closed it: its size,
   where it was (if that screen is still there) and whether it was
   maximized. Opening it again from the tray puts it back the same.

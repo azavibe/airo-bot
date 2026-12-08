@@ -1,0 +1,57 @@
+plugins {
+    id "com.android.application"
+}
+
+// The site the app opens (-PappUrl=https://...); its server must list this
+// app in /.well-known/assetlinks.json (ANDROID_CERT_SHA256 on the server)
+// for the app to show it without an address bar.
+def appUrl = (findProperty("appUrl") ?: "https://airo-bot.com").toString().replaceAll('/+$', '')
+def appHost = new URI(appUrl).host
+def assetStatements = '[{ \\"relation\\": [\\"delegate_permission/common.handle_all_urls\\"], ' +
+        '\\"target\\": { \\"namespace\\": \\"web\\", \\"site\\": \\"' + appUrl + '\\" } }]'
+// Signed with the key in ANDROID_KEYSTORE (and its passwords) when given,
+// otherwise with the runner's debug key, which changes on every build.
+def keystorePath = System.getenv("ANDROID_KEYSTORE")
+
+android {
+    namespace "com.airobot.app"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId((findProperty("appId") ?: "com.airobot.app").toString())
+        minSdk 21
+        targetSdk 34
+        versionCode((findProperty("versionCode") ?: "1").toString().toInteger())
+        versionName((findProperty("versionName") ?: "0.0.0").toString())
+        manifestPlaceholders = [hostName: appHost]
+        resValue "string", "launch_url", appUrl + "/"
+        resValue "string", "asset_statements", assetStatements
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePath) {
+                storeFile file(keystorePath)
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keystorePath ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.5.0"
+}

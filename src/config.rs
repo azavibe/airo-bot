@@ -7,6 +7,10 @@ pub struct SmtpConfig {
     pub username: String,
     pub password: String,
     pub from: String,
+    /// The sender of notifications ("something needs you"), when it differs
+    /// from sign-in mail's (`NOTIFY_FROM`); any address at a domain the mail
+    /// service has verified works.
+    pub notify_from: Option<String>,
 }
 
 #[derive(Clone)]
@@ -31,6 +35,13 @@ impl SmtpConfig {
         }
         if self.from.parse::<lettre::message::Mailbox>().is_err() {
             return Err("SMTP_FROM must be a valid sender");
+        }
+        if self
+            .notify_from
+            .as_deref()
+            .is_some_and(|f| f.parse::<lettre::message::Mailbox>().is_err())
+        {
+            return Err("NOTIFY_FROM must be a valid sender");
         }
         Ok(())
     }
@@ -74,6 +85,11 @@ pub struct Config {
     /// default, `UPDATE_FEED_URL`); `None` turns checks off
     /// (`UPDATE_CHECK=off`).
     pub update_feed: Option<String>,
+    /// The Android app (android/) that may open this site full screen:
+    /// `ANDROID_CERT_SHA256` (its signing key's SHA-256 fingerprints,
+    /// comma separated) and `ANDROID_APP_ID` (default `com.airobot.app`),
+    /// served as /.well-known/assetlinks.json.
+    pub android_app: Option<AndroidApp>,
 }
 
 /// The people who own this Airobot (`OWNER_EMAILS`, comma-separated, read
@@ -140,6 +156,10 @@ impl Config {
                 password: std::env::var("SMTP_PASSWORD").unwrap_or_default(),
                 from: std::env::var("SMTP_FROM")
                     .unwrap_or_else(|_| "Air <noreply@airo-bot.com>".to_string()),
+                notify_from: std::env::var("NOTIFY_FROM")
+                    .ok()
+                    .map(|f| f.trim().to_string())
+                    .filter(|f| !f.is_empty()),
             })
         };
 
@@ -201,13 +221,65 @@ impl Config {
             connectors: crate::connectors::ConnectorApps::from_env(),
             web: crate::web::WebLimits::from_env(false),
             update_feed: update_feed_from_env(),
+            android_app: AndroidApp::from_env(),
         }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AndroidApp {
+    pub package: String,
+    pub cert_sha256: Vec<String>,
+}
+
+impl AndroidApp {
+    pub fn from_env() -> Option<Self> {
+        Self::parse(
+            std::env::var("ANDROID_APP_ID").ok().as_deref(),
+            std::env::var("ANDROID_CERT_SHA256").ok().as_deref(),
+        )
+    }
+
+    /// Fingerprints look like `AB:CD:...` (32 bytes); others are skipped.
+    fn parse(package: Option<&str>, certs: Option<&str>) -> Option<Self> {
+        let package = package
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .unwrap_or("com.airobot.app");
+        let valid_package = package.split('.').all(|part| {
+            !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        });
+        let cert_sha256: Vec<String> = certs
+            .unwrap_or_default()
+            .split(',')
+            .map(|c| c.trim().to_ascii_uppercase())
+            .filter(|c| {
+                c.split(':').count() == 32
+                    && c.split(':')
+                        .all(|b| b.len() == 2 && b.chars().all(|ch| ch.is_ascii_hexdigit()))
+            })
+            .collect();
+        (valid_package && !cert_sha256.is_empty()).then(|| Self {
+            package: package.to_string(),
+            cert_sha256,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn android_app_needs_a_real_fingerprint() {
+        let fp = vec!["AB"; 32].join(":");
+        let app = AndroidApp::parse(None, Some(&format!(" {} , nope", fp.to_lowercase()))).unwrap();
+        assert_eq!(app.package, "com.airobot.app");
+        assert_eq!(app.cert_sha256, vec![fp.clone()]);
+        assert!(AndroidApp::parse(None, Some("AB:CD")).is_none());
+        assert!(AndroidApp::parse(Some("bad id!"), Some(&fp)).is_none());
+        assert!(AndroidApp::parse(None, None).is_none());
+    }
+
     #[test]
     fn smtp_requires_credentials_and_valid_sender() {
         let mut cfg = SmtpConfig {
@@ -216,6 +288,7 @@ mod tests {
             username: "resend".into(),
             password: "test".into(),
             from: "Air <test@example.com>".into(),
+            notify_from: None,
         };
         assert!(cfg.validate().is_ok());
         cfg.password.clear();

@@ -162,6 +162,35 @@ fuller report, run the domain through <https://www.ssllabs.com/ssltest/>.
 Connecting to the server itself is secured by the SSH key and firewall in
 step 1; don't leave password login on.
 
+## Notifications and the Android app
+
+When a bot needs someone's OK, asks them something, or a job is stuck or
+failed, the office's owner is told: on each phone or computer where they
+turned on **Settings → Account → Notifications**, at once, and by email when
+it is still waiting a few minutes later (one email with everything open, at
+most every 15 minutes; each person can turn the email off there).
+
+- Phones and browsers need `VAPID_PRIVATE_KEY` (already required).
+- Email goes through the same mail service as sign-in links. To send it from
+  its own address, set `NOTIFY_FROM`, e.g. `Airobot <notify@auth.example.com>`:
+  any address at a domain verified with the mail service works (with Resend,
+  the domain you verified for sign-in, or another one you add under
+  **Domains** with its DNS records).
+
+On Android, either open the site in Chrome and choose **Install app** (or
+**Add to Home screen**), or install the Android app, which is the same web
+app full screen with its own icon and notifications. GitHub Actions builds
+it (**Actions → Android App → Run workflow**, or with every release); the APK
+is in the run's artifacts and attached to the release. To sign every build
+with the same key, so a new APK installs over the last one, add the
+repository secrets `ANDROID_KEYSTORE_BASE64` (a keystore made with
+`keytool -genkeypair -keystore airobot.keystore -alias airobot -keyalg RSA -validity 10000`,
+then `base64 -w0 airobot.keystore`), `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Put the SHA-256 fingerprint
+from the build's summary in `.env` as `ANDROID_CERT_SHA256` and restart: the
+site then lists the app at `/.well-known/assetlinks.json`, and the app opens
+without an address bar.
+
 ## Releases
 
 Maintainers release by publishing a GitHub release (or pushing a tag) named

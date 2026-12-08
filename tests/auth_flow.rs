@@ -188,6 +188,7 @@ async fn smtp_failure_returns_retryable_error_for_browser_and_json(pool: PgPool)
                 username: "test".into(),
                 password: "test".into(),
                 from: "Air <test@example.com>".into(),
+                notify_from: None,
             },
         )));
         let mut request = form_request("POST", "/signin", &[("email", "test@example.com")], None);
