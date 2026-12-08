@@ -18,7 +18,9 @@ app and the desktop app share one version number. A release is tagged
   there). The sender can be its own address (`NOTIFY_FROM`).
 - **Airobot for Android**: the app full screen with its own icon and
   notifications, built by GitHub Actions with every release. Airobot can
-  also be installed from Chrome (Install app / Add to Home screen).
+  also be installed from Chrome (Install app / Add to Home screen). It opens
+  with a splash screen, and a long press on its icon goes straight to Chat,
+  Approvals, Apps or Settings.
 - **Improve the team** (the office's menu, or the Bots page): the
   Architect looks at how the office worked (what you corrected, what you
   turned down, how the bots' jobs ended, and each bot's character) and
