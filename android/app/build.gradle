@@ -12,13 +12,52 @@ def assetStatements = '[{ \\"relation\\": [\\"delegate_permission/common.handle_
 // Signed with the key in ANDROID_KEYSTORE (and its passwords) when given,
 // otherwise with the runner's debug key, which changes on every build.
 def keystorePath = System.getenv("ANDROID_KEYSTORE")
+def appId = (findProperty("appId") ?: "com.airobot.app").toString()
+
+// Long-press shortcuts on the launcher icon. They name the app's package
+// and the site, which can both change per build, so the file is written
+// here rather than kept in res/.
+def shortcutsDir = layout.buildDirectory.dir("generated/shortcuts/res").get().asFile
+def writeShortcuts = tasks.register("writeShortcuts") {
+    def out = new File(shortcutsDir, "xml/shortcuts.xml")
+    inputs.property("appId", appId)
+    inputs.property("appUrl", appUrl)
+    outputs.file(out)
+    doLast {
+        def items = [
+            [id: "chat", path: "/"],
+            [id: "approvals", path: "/approvals"],
+            [id: "apps", path: "/apps"],
+            [id: "settings", path: "/settings"],
+        ]
+        def xml = new StringBuilder('<?xml version="1.0" encoding="utf-8"?>\n')
+        xml << '<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">\n'
+        items.each { s ->
+            xml << """    <shortcut android:shortcutId="${s.id}" android:enabled="true"
+        android:icon="@drawable/shortcut_${s.id}"
+        android:shortcutShortLabel="@string/shortcut_${s.id}"
+        android:shortcutLongLabel="@string/shortcut_${s.id}">
+        <intent android:action="android.intent.action.MAIN"
+            android:targetPackage="${appId}"
+            android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:data="${appUrl}${s.path}" />
+        <categories android:name="android.intent.category.LAUNCHER" />
+    </shortcut>
+"""
+        }
+        xml << '</shortcuts>\n'
+        out.parentFile.mkdirs()
+        out.text = xml.toString()
+    }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn writeShortcuts }
 
 android {
     namespace "com.airobot.app"
     compileSdk 34
 
     defaultConfig {
-        applicationId((findProperty("appId") ?: "com.airobot.app").toString())
+        applicationId appId
         minSdk 21
         targetSdk 34
         versionCode((findProperty("versionCode") ?: "1").toString().toInteger())
@@ -26,6 +65,10 @@ android {
         manifestPlaceholders = [hostName: appHost]
         resValue "string", "launch_url", appUrl + "/"
         resValue "string", "asset_statements", assetStatements
+    }
+
+    sourceSets {
+        main.res.srcDirs += shortcutsDir
     }
 
     signingConfigs {
