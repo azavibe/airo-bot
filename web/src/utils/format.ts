@@ -93,3 +93,7 @@ export const recordTitle = (data: Record<string, any> | undefined | null): strin
   }
   return 'Untitled';
 };
+
+/** A–Z by name, ignoring case and accents ("ada" next to "Ada", "Émile"
+ *  next to "Emile"). */
+export const byName = (a: string, b: string): number => a.localeCompare(b, undefined, { sensitivity: 'base' });

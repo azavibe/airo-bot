@@ -34,8 +34,12 @@ export interface Thread {
 
 export interface Note {
   id: string;
+  /** The server's order of notes; absent on a message not yet saved. */
+  seq?: number;
   thread_id: string;
   body: string;
+  /** status, comment, command or system. Bots post `status`. */
+  kind?: string;
   author_user_id?: string;
   author_agent_id?: string;
   author_name?: string;
