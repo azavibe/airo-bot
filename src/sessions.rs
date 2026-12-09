@@ -31,9 +31,12 @@ pub const STATE_SQL: &str = "CASE
 END";
 
 /// The tasks of a room that are shown as sessions: not a scheduled run
-/// that has not started, nor a desktop bot's internal reply request.
+/// that has not started, nor a desktop bot's internal reply request, nor
+/// an "Earlier messages" left empty (each side of a desktop and cloud sync
+/// made its own; their messages end up in one).
 pub const VISIBLE_SQL: &str = "t.deleted_at IS NULL AND t.status <> 'scheduled'
-    AND COALESCE(t.payload->>'kind', '') <> 'chat_reply'";
+    AND COALESCE(t.payload->>'kind', '') <> 'chat_reply'
+    AND NOT (COALESCE(t.payload->>'kind', '') = 'earlier' AND t.note_count = 0)";
 
 tokio::task_local! {
     static CURRENT: Uuid;

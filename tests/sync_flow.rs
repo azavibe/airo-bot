@@ -759,3 +759,447 @@ async fn the_cloud_side_needs_a_person_and_the_desktop_side_a_desktop(pool: PgPo
     .await;
     assert_eq!(res.body["status"], "expired");
 }
+
+/// A cloud on a real port and a desktop linked to `handle`'s account there.
+struct Linked {
+    cloud: AppState,
+    me: String,
+    person: Uuid,
+    desktop: AppState,
+    dc: String,
+    desk_pool: PgPool,
+    admin: PgPool,
+    db_name: String,
+}
+
+async fn linked(pool: &PgPool, handle: &str) -> Linked {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let mut cloud_state = common::state(pool.clone());
+    let mut config: Config = (*cloud_state.config).clone();
+    config.app_base_url = format!("http://{addr}");
+    cloud_state.config = Arc::new(config);
+    let app = airobot::app(cloud_state.clone());
+    tokio::spawn(async move {
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+        .ok();
+    });
+    let me = sign_in(&cloud_state, &format!("{handle}@example.com"), handle).await;
+    let person: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE handle = $1")
+        .bind(handle)
+        .fetch_one(pool)
+        .await
+        .expect("person");
+    let (desk_pool, admin, db_name) = desktop_database().await;
+    let desktop = desktop_state(desk_pool.clone());
+    let entered = send_with_state(
+        desktop.clone(),
+        Request::builder()
+            .uri(format!("/local/enter?token={TOKEN}"))
+            .header(header::HOST, HOST)
+            .header("x-forwarded-for", "127.0.0.1")
+            .body(Body::empty())
+            .expect("request"),
+    )
+    .await;
+    let dc = session_cookie(&entered.headers).expect("desktop session");
+    let res = desk(
+        &desktop,
+        "POST",
+        "/api/sync/connect",
+        &dc,
+        Some(json!({ "cloud_url": format!("http://{addr}"), "name": "Laptop" })),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.body);
+    let code = res.body["code"].as_str().expect("code").to_string();
+    let res = cloud(
+        &cloud_state,
+        "POST",
+        "/api/sync/link/approve",
+        json!({ "code": code }),
+        &me,
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.body);
+    // The desktop finishes the link when it next looks.
+    let res = desk(&desktop, "GET", "/api/sync/status", &dc, None).await;
+    assert_eq!(res.body["linked"], true, "{:?}", res.body);
+    Linked {
+        cloud: cloud_state,
+        me,
+        person,
+        desktop,
+        dc,
+        desk_pool,
+        admin,
+        db_name,
+    }
+}
+
+fn id_of(v: &Value) -> Uuid {
+    v.as_str().expect("id").parse().expect("uuid")
+}
+
+#[sqlx::test]
+async fn sessions_travel_with_their_messages(pool: PgPool) {
+    let l = linked(&pool, "rae").await;
+    let (desktop, dc, desk_pool) = (&l.desktop, l.dc.as_str(), &l.desk_pool);
+
+    // On the desktop: a room, a chat started from the list, and a bot's job
+    // that asked something.
+    let res = desk(
+        desktop,
+        "POST",
+        "/api/offices",
+        dc,
+        Some(json!({ "name": "Bakery" })),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.body);
+    let bakery = id_of(&res.body["office"]["id"]);
+    let res = desk(
+        desktop,
+        "POST",
+        "/threads",
+        dc,
+        Some(json!({ "title": "Orders", "workspace_id": bakery })),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.body);
+    let orders = id_of(&res.body["id"]);
+    let res = desk(
+        desktop,
+        "POST",
+        &format!("/threads/{orders}/notes"),
+        dc,
+        Some(json!({ "body": "Twelve croissants for Friday", "kind": "comment", "new_session": true })),
+    )
+    .await;
+    assert!(res.status.is_success(), "{:?}", res.body);
+    let chat = id_of(&res.body["task_id"]);
+    let local_owner: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+        .bind(airobot::local::LOCAL_OWNER_EMAIL)
+        .fetch_one(desk_pool)
+        .await
+        .expect("owner");
+    let (_, baker_secret, baker_prefix) = airobot::auth::generate_agent_key(Uuid::new_v4());
+    let baker: Uuid = sqlx::query_scalar(
+        "INSERT INTO agents (user_id, name, handle, key_hash, key_prefix, workspace_id)
+         VALUES ($1, 'Baker', 'baker', $2, $3, $4) RETURNING id",
+    )
+    .bind(local_owner)
+    .bind(secret::hash_secret(&baker_secret).expect("hash"))
+    .bind(baker_prefix)
+    .bind(bakery)
+    .fetch_one(desk_pool)
+    .await
+    .expect("baker");
+    let job: Uuid = sqlx::query_scalar(
+        "INSERT INTO tasks (workspace_id, thread_id, title, status, executor, payload,
+                            assigned_agent_id, needs_reply, note_count)
+         VALUES ($1, $2, 'Count the flour', 'queued', 'agent',
+                 '{\"kind\": \"chat_job\", \"prompt\": \"the whole brief\"}', $3, true, 1)
+         RETURNING id",
+    )
+    .bind(bakery)
+    .bind(orders)
+    .bind(baker)
+    .fetch_one(desk_pool)
+    .await
+    .expect("job");
+    sqlx::query(
+        "INSERT INTO notes (thread_id, author_agent_id, body, kind, task_id)
+         VALUES ($1, $2, 'How many bags of flour are left?', 'comment', $3)",
+    )
+    .bind(orders)
+    .bind(baker)
+    .bind(job)
+    .execute(desk_pool)
+    .await
+    .expect("question");
+
+    sync_now(desktop, dc).await;
+
+    // In the cloud: the same two sessions, with their messages, in the list.
+    let res = cloud(
+        &l.cloud,
+        "GET",
+        &format!("/threads/{orders}/sessions?show=all"),
+        json!({}),
+        &l.me,
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.body);
+    let rows = res.body["sessions"].as_array().expect("sessions").clone();
+    let row = |id: Uuid| {
+        rows.iter()
+            .find(|r| r["id"] == json!(id))
+            .cloned()
+            .unwrap_or_else(|| panic!("session {id} in {rows:?}"))
+    };
+    assert_eq!(row(chat)["title"], "Twelve croissants for Friday");
+    assert_eq!(row(chat)["note_count"], 1);
+    assert_eq!(row(job)["title"], "Count the flour");
+    assert_eq!(row(job)["state"], "needs_you");
+    assert_eq!(row(job)["note_count"], 1);
+    // A copy: nothing in the cloud runs it, and the brief stayed home.
+    let (executor, synced, brief): (String, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT executor, payload->>'synced', payload->>'prompt' FROM tasks WHERE id = $1",
+    )
+    .bind(job)
+    .fetch_one(&pool)
+    .await
+    .expect("copy");
+    assert_eq!(executor, "chat");
+    assert_eq!(synced.as_deref(), Some("true"));
+    assert_eq!(brief, None);
+    let res = cloud(
+        &l.cloud,
+        "GET",
+        &format!("/sessions/{chat}/notes"),
+        json!({}),
+        &l.me,
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.body);
+    assert_eq!(res.body["notes"][0]["body"], "Twelve croissants for Friday");
+
+    // Rae answers in the cloud, in both sessions; then the job finishes on
+    // the desktop, stamped before that answer: the copy follows it anyway.
+    for (session, body) in [(job, "Six bags"), (chat, "Make it fourteen")] {
+        let res = cloud(
+            &l.cloud,
+            "POST",
+            &format!("/threads/{orders}/notes"),
+            json!({ "body": body, "kind": "comment", "task_id": session }),
+            &l.me,
+        )
+        .await;
+        assert!(res.status.is_success(), "{:?}", res.body);
+        assert_eq!(res.body["task_id"], json!(session));
+    }
+    sqlx::query(
+        "UPDATE tasks SET status = 'completed', outcome = 'done',
+                updated_at = now() - interval '1 minute' WHERE id = $1",
+    )
+    .bind(job)
+    .execute(desk_pool)
+    .await
+    .expect("job done");
+
+    sync_now(desktop, dc).await;
+
+    let status: String = sqlx::query_scalar("SELECT status FROM tasks WHERE id = $1")
+        .bind(job)
+        .fetch_one(&pool)
+        .await
+        .expect("copy");
+    assert_eq!(status, "completed", "the copy follows where the job ran");
+    for (body, session) in [("Six bags", job), ("Make it fourteen", chat)] {
+        let (task, author): (Option<Uuid>, Option<Uuid>) =
+            sqlx::query_as("SELECT task_id, author_user_id FROM notes WHERE body = $1")
+                .bind(body)
+                .fetch_one(desk_pool)
+                .await
+                .expect("answer on the desktop");
+        assert_eq!(task, Some(session), "{body}");
+        assert_eq!(author, Some(local_owner));
+    }
+    // The desktop's own job is still its own: not turned into a copy.
+    let (executor, brief, needs_reply, count): (String, Option<String>, bool, i32) =
+        sqlx::query_as(
+            "SELECT executor, payload->>'prompt', needs_reply, note_count FROM tasks WHERE id = $1",
+        )
+        .bind(job)
+        .fetch_one(desk_pool)
+        .await
+        .expect("job");
+    assert_eq!(executor, "agent");
+    assert_eq!(brief.as_deref(), Some("the whole brief"));
+    assert!(!needs_reply, "Rae answered, so it no longer waits on her");
+    assert_eq!(count, 2);
+
+    // A message from a desktop that predates sessions joins the room's chat.
+    let key = sqlx::query_scalar::<_, String>(
+        "SELECT key_encrypted FROM sync_links WHERE deleted_at IS NULL",
+    )
+    .fetch_one(desk_pool)
+    .await
+    .ok()
+    .and_then(|k| airobot::crypto::decrypt(&k))
+    .expect("key");
+    let old = Uuid::new_v4();
+    let res = send_with_state(
+        l.cloud.clone(),
+        bearer_json_request(
+            "POST",
+            "/api/sync",
+            json!({
+                "changes": { "notes": [{
+                    "id": old, "thread_id": orders, "author_user_id": l.person,
+                    "body": "And two baguettes", "kind": "comment",
+                    "created_at": Utc::now(), "updated_at": Utc::now(),
+                }] },
+                "cursors": {},
+            }),
+            &key,
+        ),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.body);
+    assert_eq!(res.body["applied"], 1, "{:?}", res.body);
+    let placed: Option<Uuid> = sqlx::query_scalar("SELECT task_id FROM notes WHERE id = $1")
+        .bind(old)
+        .fetch_one(&pool)
+        .await
+        .expect("note");
+    assert_eq!(placed, Some(chat), "it joins the chat still going");
+    // A session nobody started can't be planted in someone else's room.
+    let res = send_with_state(
+        l.cloud.clone(),
+        bearer_json_request(
+            "POST",
+            "/api/sync",
+            json!({
+                "changes": { "tasks": [{
+                    "id": Uuid::new_v4(), "workspace_id": bakery, "thread_id": Uuid::new_v4(),
+                    "title": "Planted", "status": "queued", "executor": "server",
+                    "payload": { "kind": "chat_job" },
+                    "created_at": Utc::now(), "updated_at": Utc::now(),
+                }] },
+                "cursors": {},
+            }),
+            &key,
+        ),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.body);
+    assert_eq!(res.body["applied"], 0);
+    let planted: i64 = sqlx::query_scalar("SELECT count(*) FROM tasks WHERE title = 'Planted'")
+        .fetch_one(&pool)
+        .await
+        .expect("tasks");
+    assert_eq!(planted, 0);
+
+    // Someone else's room and session, named by their ids, stay theirs.
+    let ben = sign_in(&l.cloud, "ben@example.com", "ben").await;
+    let res = cloud(
+        &l.cloud,
+        "POST",
+        "/api/offices",
+        json!({ "name": "Garage" }),
+        &ben,
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.body);
+    let garage = id_of(&res.body["office"]["id"]);
+    let res = cloud(
+        &l.cloud,
+        "POST",
+        "/threads",
+        json!({ "title": "Repairs", "workspace_id": garage }),
+        &ben,
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.body);
+    let repairs = id_of(&res.body["id"]);
+    let res = cloud(
+        &l.cloud,
+        "POST",
+        &format!("/threads/{repairs}/notes"),
+        json!({ "body": "Brakes for the van", "kind": "comment", "new_session": true }),
+        &ben,
+    )
+    .await;
+    assert!(res.status.is_success(), "{:?}", res.body);
+    let brakes = id_of(&res.body["task_id"]);
+    // A whole room row, as a desktop would send it, under Ben's room's id.
+    let mut forged: Value = sqlx::query_scalar("SELECT to_jsonb(t) FROM threads t WHERE id = $1")
+        .bind(orders)
+        .fetch_one(&pool)
+        .await
+        .expect("room row");
+    forged["id"] = json!(repairs);
+    forged["title"] = json!("Mine now");
+    forged["updated_at"] = json!(Utc::now());
+    let res = send_with_state(
+        l.cloud.clone(),
+        bearer_json_request(
+            "POST",
+            "/api/sync",
+            json!({
+                "changes": {
+                    "threads": [forged],
+                    "tasks": [{
+                        "id": brakes, "workspace_id": bakery, "thread_id": orders,
+                        "title": "Mine too", "status": "queued", "executor": "chat",
+                        "payload": { "kind": "chat" },
+                        "created_at": Utc::now(), "updated_at": Utc::now(),
+                    }],
+                    "notes": [
+                        {
+                            "id": Uuid::new_v4(), "thread_id": repairs,
+                            "author_user_id": l.person, "body": "Into Ben's room",
+                            "kind": "comment",
+                            "created_at": Utc::now(), "updated_at": Utc::now(),
+                        },
+                        {
+                            "id": Uuid::new_v4(), "thread_id": orders, "task_id": brakes,
+                            "author_user_id": l.person, "body": "Into Ben's session",
+                            "kind": "comment",
+                            "created_at": Utc::now(), "updated_at": Utc::now(),
+                        },
+                    ],
+                },
+                "cursors": {},
+            }),
+            &key,
+        ),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.body);
+    let theirs: (String, String, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT title FROM threads WHERE id = $1),
+                (SELECT title FROM tasks WHERE id = $2),
+                (SELECT count(*) FROM notes WHERE thread_id = $1),
+                (SELECT count(*) FROM notes WHERE task_id = $2)",
+    )
+    .bind(repairs)
+    .bind(brakes)
+    .fetch_one(&pool)
+    .await
+    .expect("Ben's");
+    assert_eq!(
+        theirs,
+        (
+            "Repairs".to_string(),
+            "Brakes for the van".to_string(),
+            1,
+            1
+        )
+    );
+    let placed: Option<Uuid> =
+        sqlx::query_scalar("SELECT task_id FROM notes WHERE body = 'Into Ben''s session'")
+            .fetch_one(&pool)
+            .await
+            .expect("note");
+    assert_eq!(placed, Some(chat), "it joins Rae's own chat instead");
+
+    let Linked {
+        desk_pool,
+        admin,
+        db_name,
+        ..
+    } = l;
+    desk_pool.close().await;
+    let _ = sqlx::query(&format!("DROP DATABASE IF EXISTS {db_name} WITH (FORCE)"))
+        .execute(&admin)
+        .await;
+}

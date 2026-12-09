@@ -181,7 +181,8 @@ async fn a_handed_job_reports_its_outcome_and_is_kept(pool: PgPool) {
     let (title, outcome, note, executor): (String, Option<String>, Option<String>, String) =
         wait_for(|| async {
             sqlx::query_as(
-                "SELECT title, outcome, outcome_note, executor FROM tasks WHERE assigned_agent_id = $1",
+                "SELECT title, outcome, outcome_note, executor FROM tasks
+                 WHERE assigned_agent_id = $1 AND outcome IS NOT NULL",
             )
             .bind(bot)
             .fetch_optional(&pool)
@@ -227,10 +228,12 @@ async fn a_handed_job_reports_its_outcome_and_is_kept(pool: PgPool) {
     )
     .await;
     assert_eq!(res.status, StatusCode::CREATED);
+    // The job is a session from the start; its outcome comes after the AI.
     let (outcome, note): (Option<String>, Option<String>) = wait_for(|| async {
         sqlx::query_as(
             "SELECT outcome, outcome_note FROM tasks
-             WHERE assigned_agent_id = $1 AND title = 'Break something'",
+             WHERE assigned_agent_id = $1 AND title = 'Break something'
+               AND outcome IS NOT NULL",
         )
         .bind(bot)
         .fetch_optional(&pool)
