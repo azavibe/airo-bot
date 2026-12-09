@@ -338,6 +338,7 @@ pub async fn agent_stats(
                 CASE WHEN t.status = 'scheduled' THEN t.wake_at END
          FROM tasks t
          WHERE t.assigned_agent_id = $1 AND t.deleted_at IS NULL
+           AND COALESCE(t.payload->>'kind', '') NOT IN ('chat', 'earlier')
          ORDER BY (t.status = 'scheduled') DESC,
                   CASE WHEN t.status = 'scheduled' THEN t.wake_at END ASC,
                   t.created_at DESC

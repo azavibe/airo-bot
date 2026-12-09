@@ -131,6 +131,47 @@ pub fn title_of(task_line: &str) -> String {
     }
 }
 
+/// Starts a chat job (work handed to a bot: a teammate's task, a kickoff
+/// or daily-plan task) as a running `tasks` row, the session its messages
+/// go into; [`record_job`] finishes it with the outcome. `None` for a room
+/// with no office to keep tasks in.
+pub async fn start_job(
+    pool: &PgPool,
+    thread_id: Uuid,
+    agent_id: Uuid,
+    task_line: &str,
+) -> Option<Uuid> {
+    let started = sqlx::query_scalar(
+        "INSERT INTO tasks (
+            workspace_id, thread_id, title, status, payload, created_by_actor_type,
+            assigned_agent_id, executor, fsm_state
+         )
+         SELECT ws, t.id, $3, 'running', $4, 'agent', $2, 'chat', 'CLAIMED'
+         FROM threads t
+         CROSS JOIN LATERAL (
+             SELECT COALESCE(t.workspace_id,
+                 (SELECT w.id FROM workspaces w
+                  WHERE w.owner_user_id = t.user_id AND w.deleted_at IS NULL
+                  ORDER BY w.created_at ASC LIMIT 1)) AS ws
+         ) office
+         WHERE t.id = $1 AND office.ws IS NOT NULL
+         RETURNING id",
+    )
+    .bind(thread_id)
+    .bind(agent_id)
+    .bind(title_of(task_line))
+    .bind(json!({ "kind": "chat_job" }))
+    .fetch_optional(pool)
+    .await;
+    match started {
+        Ok(id) => id,
+        Err(error) => {
+            tracing::warn!(?error, %thread_id, "could not start a bot's job");
+            None
+        }
+    }
+}
+
 /// Keeps a finished chat job as a `tasks` row with its outcome. Best
 /// effort: a failure is logged, never shown.
 #[allow(clippy::too_many_arguments)]
@@ -148,9 +189,12 @@ pub async fn record_job(
     // An office task the bot was doing (a scheduled one) ends with this
     // outcome, rather than a second record of the same job.
     if let Some(task) = existing {
+        // A job that needs an OK or is blocked waits on a person until
+        // one writes in its session.
         let result = sqlx::query(
             "UPDATE tasks SET status = $2, fsm_state = $3, outcome = $4, outcome_note = $5,
                     payload = payload || jsonb_build_object('credits', $6::bigint),
+                    needs_reply = needs_reply OR COALESCE($4 IN ('needs_ok', 'blocked'), false),
                     updated_at = now()
              WHERE id = $1",
         )
@@ -170,13 +214,14 @@ pub async fn record_job(
     let result = sqlx::query(
         "INSERT INTO tasks (
             workspace_id, thread_id, title, status, payload, created_by_actor_type,
-            assigned_agent_id, executor, fsm_state, outcome, outcome_note
+            assigned_agent_id, executor, fsm_state, outcome, outcome_note, needs_reply
          )
          SELECT COALESCE(t.workspace_id,
                     (SELECT w.id FROM workspaces w
                      WHERE w.owner_user_id = t.user_id AND w.deleted_at IS NULL
                      ORDER BY w.created_at ASC LIMIT 1)),
-                t.id, $3, $4, $5, 'agent', $2, 'chat', $6, $7, $8
+                t.id, $3, $4, $5, 'agent', $2, 'chat', $6, $7, $8,
+                COALESCE($7 IN ('needs_ok', 'blocked'), false)
          FROM threads t WHERE t.id = $1",
     )
     .bind(thread_id)

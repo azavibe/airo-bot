@@ -93,7 +93,7 @@ async fn thread_role(
 }
 
 /// `can_view`, plus the people the office's owner invited.
-async fn may_view(
+pub(crate) async fn may_view(
     pool: &PgPool,
     caller: Option<&Caller>,
     thread: &Thread,
@@ -327,7 +327,16 @@ pub async fn create_thread_inner(
                 } else {
                     NoteKind::Comment
                 };
-            let _ = insert_note(state, &thread, caller, cmd.trim(), kind, None).await?;
+            let _ = insert_note(
+                state,
+                &thread,
+                caller,
+                cmd.trim(),
+                kind,
+                None,
+                crate::sessions::Pick::Auto,
+            )
+            .await?;
         }
     }
 
@@ -504,12 +513,14 @@ pub async fn delete_note(
         return Err(AppError::NotFound);
     }
     let mut tx = state.pool.begin().await?;
-    let deleted =
-        sqlx::query("UPDATE notes SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL")
-            .bind(note_id)
-            .execute(&mut *tx)
-            .await?;
-    if deleted.rows_affected() > 0 {
+    let deleted: Option<Option<Uuid>> = sqlx::query_scalar(
+        "UPDATE notes SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL
+         RETURNING task_id",
+    )
+    .bind(note_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(session) = deleted {
         sqlx::query(
             "UPDATE threads SET note_count = GREATEST(note_count - 1, 0), updated_at = now()
              WHERE id = $1",
@@ -517,8 +528,14 @@ pub async fn delete_note(
         .bind(thread.id)
         .execute(&mut *tx)
         .await?;
+        if let Some(task_id) = session {
+            crate::sessions::uncount_note(&mut tx, task_id).await?;
+        }
     }
     tx.commit().await?;
+    if let Some(Some(task_id)) = deleted {
+        crate::sessions::announce(&state.note_sender, thread.id, Some(task_id));
+    }
     if wants_html(&headers) {
         return Ok(Redirect::to(&format!("/t/{}", thread.id)).into_response());
     }
@@ -636,6 +653,7 @@ pub async fn note_feedback(
 struct NoteRow {
     id: Uuid,
     seq: i64,
+    task_id: Option<Uuid>,
     author_user_id: Option<Uuid>,
     body: String,
     kind: NoteKind,
@@ -646,7 +664,7 @@ struct NoteRow {
 
 async fn fetch_note_rows(pool: &PgPool, thread_id: Uuid) -> Result<Vec<NoteRow>, AppError> {
     let rows = sqlx::query_as::<_, NoteRow>(
-        "SELECT n.id, n.seq, n.author_user_id, n.body, n.kind, n.created_at,
+        "SELECT n.id, n.seq, n.task_id, n.author_user_id, n.body, n.kind, n.created_at,
                 u.handle AS author_handle, a.name AS author_agent_name
          FROM notes n
          LEFT JOIN users u ON u.id = n.author_user_id
@@ -690,6 +708,7 @@ fn note_event(thread_id: Uuid, row: &NoteRow) -> crate::state::NoteEvent {
         row.created_at,
     )
     .with_seq(row.seq)
+    .with_task(row.task_id)
 }
 
 fn render_note_row(row: &NoteRow, viewer_user_id: Option<Uuid>) -> Result<String, AppError> {
@@ -875,8 +894,24 @@ pub async fn get_thread(
         (true, Some(_)) => None,
     };
 
-    // Who wrote each note, the same way the live stream names them, so a
-    // reloaded room shows the same names as a live one.
+    let notes = notes_json(&state.pool, notes).await?;
+
+    Ok(Json(json!({
+        "thread": thread,
+        "notes": notes,
+        "has_more": has_more,
+        "earlier": earlier,
+    }))
+    .into_response())
+}
+
+/// Notes as the web app reads them: each with who wrote it, named the same
+/// way the live stream names them, so a reloaded room shows the same names
+/// as a live one.
+pub(crate) async fn notes_json(
+    pool: &PgPool,
+    notes: Vec<Note>,
+) -> Result<Vec<serde_json::Value>, AppError> {
     let ids: Vec<Uuid> = notes.iter().map(|n| n.id).collect();
     let names = sqlx::query_as::<_, (Uuid, Option<String>)>(
         "SELECT n.id, COALESCE(u.handle, a.name)
@@ -886,10 +921,10 @@ pub async fn get_thread(
          WHERE n.id = ANY($1)",
     )
     .bind(&ids)
-    .fetch_all(&state.pool)
+    .fetch_all(pool)
     .await?;
     let names: std::collections::HashMap<Uuid, Option<String>> = names.into_iter().collect();
-    let notes: Vec<serde_json::Value> = notes
+    Ok(notes
         .into_iter()
         .map(|n| {
             let name = names.get(&n.id).cloned().flatten();
@@ -905,15 +940,7 @@ pub async fn get_thread(
             }
             value
         })
-        .collect();
-
-    Ok(Json(json!({
-        "thread": thread,
-        "notes": notes,
-        "has_more": has_more,
-        "earlier": earlier,
-    }))
-    .into_response())
+        .collect())
 }
 
 // ---------- POST /threads/:id/notes ----------
@@ -924,6 +951,12 @@ pub struct CreateNoteRequest {
     pub kind: NoteKind,
     #[serde(default)]
     pub idempotency_key: Option<String>,
+    /// The session the message is sent in (one of this room's).
+    #[serde(default)]
+    pub task_id: Option<Uuid>,
+    /// Sent from the list of sessions: it starts a new chat session.
+    #[serde(default)]
+    pub new_session: bool,
 }
 
 /// The command rule: a `command` note requires
@@ -966,6 +999,7 @@ async fn insert_note(
     body: &str,
     kind: NoteKind,
     idempotency_key: Option<&str>,
+    pick: crate::sessions::Pick,
 ) -> Result<(Note, bool), AppError> {
     let mut tx = state.pool.begin().await?;
     // Serialize writes to a thread before checking the retry key and updating counters.
@@ -991,9 +1025,20 @@ async fn insert_note(
         Caller::User(u) => (None, Some(u.id)),
     };
 
+    // The session it belongs to: the one it was sent in, a new chat from
+    // the list, or the room's chat still going.
+    let session = crate::sessions::attach(
+        &mut tx,
+        thread.id,
+        pick,
+        author_agent_id,
+        author_user_id,
+        body,
+    )
+    .await?;
     let note = sqlx::query_as::<_, Note>(
-        "INSERT INTO notes (thread_id, author_agent_id, author_user_id, body, kind, idempotency_key)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING *",
+        "INSERT INTO notes (thread_id, author_agent_id, author_user_id, body, kind, idempotency_key, task_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *",
     )
     .bind(thread.id)
     .bind(author_agent_id)
@@ -1001,6 +1046,7 @@ async fn insert_note(
     .bind(body)
     .bind(kind)
     .bind(idempotency_key)
+    .bind(session)
     .fetch_one(&mut *tx)
     .await?;
 
@@ -1011,6 +1057,17 @@ async fn insert_note(
     .bind(thread.id)
     .execute(&mut *tx)
     .await?;
+    if let Some(session) = session {
+        crate::sessions::count_note(
+            &mut tx,
+            session,
+            note.seq,
+            note.created_at,
+            author_agent_id,
+            body,
+        )
+        .await?;
+    }
 
     let mut notification_id = None;
     if let Caller::Agent(agent) = caller {
@@ -1067,6 +1124,7 @@ async fn insert_note(
 /// checked), shows it live, and has the thread's bot answer; in an office
 /// group chat with `routed`, the Architect (or an @mentioned bot) answers
 /// and hands work on. Shared by the app and Telegram.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn post_and_answer(
     state: &AppState,
     thread: &Thread,
@@ -1075,12 +1133,14 @@ pub(crate) async fn post_and_answer(
     kind: NoteKind,
     idempotency_key: Option<&str>,
     routed: bool,
+    pick: crate::sessions::Pick,
 ) -> Result<(Note, bool), AppError> {
-    let (note, created) = insert_note(state, thread, caller, text, kind, idempotency_key).await?;
+    let (note, created) =
+        insert_note(state, thread, caller, text, kind, idempotency_key, pick).await?;
 
     if created {
         let broadcast_row = sqlx::query_as::<_, NoteRow>(
-            "SELECT n.id, n.seq, n.author_user_id, n.body, n.kind, n.created_at,
+            "SELECT n.id, n.seq, n.task_id, n.author_user_id, n.body, n.kind, n.created_at,
                     u.handle AS author_handle, a.name AS author_agent_name
              FROM notes n
              LEFT JOIN users u ON u.id = n.author_user_id
@@ -1094,6 +1154,7 @@ pub(crate) async fn post_and_answer(
         if let Some(row) = broadcast_row {
             let _ = state.note_sender.send(note_event(thread.id, &row));
         }
+        crate::sessions::announce(&state.note_sender, thread.id, note.task_id);
 
         // Free chat: any human message reaches the thread's agent, which
         // answers in its own character. Commands travel the same path.
@@ -1106,42 +1167,46 @@ pub(crate) async fn post_and_answer(
                 return Ok((note, created));
             }
             let owner = thread.user_id;
-            match (thread.kind.as_str(), thread.workspace_id) {
-                // The office group chat: the Architect (or an @mentioned
-                // bot) answers, and hands work to the right bot.
-                ("office", Some(workspace_id)) if routed => {
-                    crate::office::group::on_person_message(
-                        state,
-                        thread.id,
-                        workspace_id,
-                        owner,
-                        text,
-                    )
-                    .await;
-                }
-                _ => {
-                    let aid = sqlx::query_scalar::<_, Uuid>(
-                        "SELECT ta.agent_id FROM thread_agents ta
-                         JOIN agents a ON a.id = ta.agent_id
-                         WHERE ta.thread_id = $1 AND a.deleted_at IS NULL AND a.revoked_at IS NULL
-                         ORDER BY (a.instructions IS NULL) ASC LIMIT 1",
-                    )
-                    .bind(thread.id)
-                    .fetch_optional(&state.pool)
-                    .await
-                    .ok()
-                    .flatten();
-                    if let Some(aid) = aid {
-                        spawn_agent_reply(
-                            state.clone(),
+            // The bots answer in the session the message went into.
+            crate::sessions::within(note.task_id, async {
+                match (thread.kind.as_str(), thread.workspace_id) {
+                    // The office group chat: the Architect (or an @mentioned
+                    // bot) answers, and hands work to the right bot.
+                    ("office", Some(workspace_id)) if routed => {
+                        crate::office::group::on_person_message(
+                            state,
                             thread.id,
-                            aid,
+                            workspace_id,
                             owner,
-                            ReplyMode::default(),
-                        );
+                            text,
+                        )
+                        .await;
+                    }
+                    _ => {
+                        let aid = sqlx::query_scalar::<_, Uuid>(
+                            "SELECT ta.agent_id FROM thread_agents ta
+                             JOIN agents a ON a.id = ta.agent_id
+                             WHERE ta.thread_id = $1 AND a.deleted_at IS NULL AND a.revoked_at IS NULL
+                             ORDER BY (a.instructions IS NULL) ASC LIMIT 1",
+                        )
+                        .bind(thread.id)
+                        .fetch_optional(&state.pool)
+                        .await
+                        .ok()
+                        .flatten();
+                        if let Some(aid) = aid {
+                            spawn_agent_reply(
+                                state.clone(),
+                                thread.id,
+                                aid,
+                                owner,
+                                ReplyMode::default(),
+                            );
+                        }
                     }
                 }
-            }
+            })
+            .await;
         }
     }
     Ok((note, created))
@@ -1188,6 +1253,26 @@ pub async fn create_note(
     }
 
     let routed = is_owning_human(&caller, &thread) || invited;
+    // Which session: the one it was sent in (this room's), a new chat from
+    // the list, or the room's chat still going.
+    let pick = match (body.task_id, body.new_session) {
+        (Some(session), _) => {
+            let ours: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM tasks
+                               WHERE id = $1 AND thread_id = $2 AND deleted_at IS NULL)",
+            )
+            .bind(session)
+            .bind(thread.id)
+            .fetch_one(&state.pool)
+            .await?;
+            if !ours {
+                return Err(AppError::NotFound);
+            }
+            crate::sessions::Pick::In(session)
+        }
+        (None, true) => crate::sessions::Pick::New,
+        (None, false) => crate::sessions::Pick::Auto,
+    };
     let (note, created) = post_and_answer(
         &state,
         &thread,
@@ -1196,12 +1281,13 @@ pub async fn create_note(
         body.kind,
         body.idempotency_key.as_deref(),
         routed,
+        pick,
     )
     .await?;
 
     if wants_fragment(&headers) {
         let row = sqlx::query_as::<_, NoteRow>(
-            "SELECT n.id, n.seq, n.author_user_id, n.body, n.kind, n.created_at,
+            "SELECT n.id, n.seq, n.task_id, n.author_user_id, n.body, n.kind, n.created_at,
                     u.handle AS author_handle, a.name AS author_agent_name
              FROM notes n
              LEFT JOIN users u ON u.id = n.author_user_id
@@ -1247,7 +1333,7 @@ pub async fn thread_live_events(
     let stream =
         tokio_stream::wrappers::BroadcastStream::new(rx).filter_map(move |item| match item {
             Ok(event) if event.thread_id == thread_id => Some(Ok(Event::default()
-                .event("note")
+                .event(event.event)
                 .data(event.note.to_string()))),
             _ => None,
         });
@@ -1415,7 +1501,8 @@ pub async fn inbox(
 
         tokio::select! {
             event = rx.recv() => {
-                if let Ok(note_event) = event {
+                // Only a new message can be new to the inbox.
+                if let Some(note_event) = event.ok().filter(|e| e.is_note()) {
                     if !thread_ids.contains(&note_event.thread_id)
                         && (Utc::now() - last_refresh).num_milliseconds() >= INBOX_THREAD_REFRESH_MS
                     {
@@ -1625,18 +1712,34 @@ async fn post_limit_note(
     .await;
 }
 
-/// The last few messages of a thread, as conversation history.
-async fn conversation_history(pool: &sqlx::PgPool, thread_id: Uuid, limit: i64) -> String {
+/// How many of a session's newest messages a bot reads as its conversation.
+const SESSION_HISTORY: i64 = 40;
+/// How many of a room's newest messages, for work outside any session.
+const ROOM_HISTORY: i64 = 20;
+
+/// The conversation a bot answers: the newest messages of its session, or
+/// of the room when it works outside one.
+async fn conversation_history(
+    pool: &sqlx::PgPool,
+    thread_id: Uuid,
+    session: Option<Uuid>,
+) -> String {
     let rows = sqlx::query_as::<_, (String, String)>(
         "SELECT COALESCE(a.name, u.handle, 'someone'), n.body
          FROM notes n
          LEFT JOIN agents a ON a.id = n.author_agent_id
          LEFT JOIN users u ON u.id = n.author_user_id
          WHERE n.thread_id = $1 AND n.deleted_at IS NULL
-         ORDER BY n.created_at DESC LIMIT $2",
+           AND ($2::uuid IS NULL OR n.task_id = $2)
+         ORDER BY n.seq DESC LIMIT $3",
     )
     .bind(thread_id)
-    .bind(limit)
+    .bind(session)
+    .bind(if session.is_some() {
+        SESSION_HISTORY
+    } else {
+        ROOM_HISTORY
+    })
     .fetch_all(pool)
     .await
     .unwrap_or_default();
@@ -1682,30 +1785,64 @@ pub(crate) async fn insert_bot_note_with_cards(
     actions: Option<serde_json::Value>,
     cards: Option<serde_json::Value>,
 ) {
-    let note = sqlx::query_as::<_, Note>(
-        "INSERT INTO notes (thread_id, author_agent_id, body, kind, actions, cards)
-         VALUES ($1, $2, $3, 'status', $4, $5)
-         RETURNING *",
-    )
-    .bind(thread_id)
-    .bind(agent_id)
-    .bind(body)
-    .bind(&actions)
-    .bind(&cards)
-    .fetch_one(pool)
+    // Written with its session's and the room's counters, in one
+    // transaction: the session the bot is working in, else as `attach`
+    // picks.
+    let written: Result<Note, sqlx::Error> = async {
+        let mut tx = pool.begin().await?;
+        let session = crate::sessions::attach(
+            &mut tx,
+            thread_id,
+            crate::sessions::Pick::Auto,
+            Some(agent_id),
+            None,
+            body,
+        )
+        .await?;
+        let note = sqlx::query_as::<_, Note>(
+            "INSERT INTO notes (thread_id, author_agent_id, body, kind, actions, cards, task_id)
+             VALUES ($1, $2, $3, 'status', $4, $5, $6)
+             RETURNING *",
+        )
+        .bind(thread_id)
+        .bind(agent_id)
+        .bind(body)
+        .bind(&actions)
+        .bind(&cards)
+        .bind(session)
+        .fetch_one(&mut *tx)
+        .await?;
+        sqlx::query(
+            "UPDATE threads SET note_count = note_count + 1, last_note_at = now(), updated_at = now()
+             WHERE id = $1",
+        )
+        .bind(thread_id)
+        .execute(&mut *tx)
+        .await?;
+        if let Some(session) = session {
+            crate::sessions::count_note(
+                &mut tx,
+                session,
+                note.seq,
+                note.created_at,
+                Some(agent_id),
+                body,
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(note)
+    }
     .await;
-    let Ok(reply_note) = note else {
-        return;
+    let reply_note = match written {
+        Ok(note) => note,
+        Err(error) => {
+            tracing::warn!(?error, %thread_id, "could not post a bot's message");
+            return;
+        }
     };
-    let _ = sqlx::query(
-        "UPDATE threads SET note_count = note_count + 1, last_note_at = now(), updated_at = now()
-         WHERE id = $1",
-    )
-    .bind(thread_id)
-    .execute(pool)
-    .await;
     let row = sqlx::query_as::<_, NoteRow>(
-        "SELECT n.id, n.seq, n.author_user_id, n.body, n.kind, n.created_at,
+        "SELECT n.id, n.seq, n.task_id, n.author_user_id, n.body, n.kind, n.created_at,
                 u.handle AS author_handle, a.name AS author_agent_name
          FROM notes n
          LEFT JOIN users u ON u.id = n.author_user_id
@@ -1726,6 +1863,7 @@ pub(crate) async fn insert_bot_note_with_cards(
         }
         let _ = note_sender.send(event);
     }
+    crate::sessions::announce(note_sender, thread_id, reply_note.task_id);
 }
 
 /// How recently a desktop bot must have been seen to take a chat reply.
@@ -1779,6 +1917,8 @@ async fn queue_desktop_reply(
     .bind(format!("Reply in chat as {}", agent.name))
     .bind(serde_json::json!({
         "kind": "chat_reply",
+        // The answer goes into the session the person asked in.
+        "session_id": crate::sessions::current(),
         "reply_as_agent_id": agent.id,
         "agent_name": agent.name,
         "system": system,
@@ -1813,6 +1953,9 @@ pub(crate) struct ReplyMode {
     allow_private: bool,
     /// The office task this job is (a scheduled one): it gets the outcome.
     job_task: Option<Uuid>,
+    /// The session the bot was asked in: its messages are the bot's
+    /// conversation, and a chat answer goes into it.
+    session: Option<Uuid>,
 }
 
 impl ReplyMode {
@@ -1864,6 +2007,23 @@ async fn deliver_reply(
     // by email (`notify.rs`): a job that needs them, is blocked or failed,
     // or a question to them.
     let mut needs: Option<(&'static str, String)> = None;
+    // The Architect's routed task (a daily plan) is done once it answers;
+    // the work it hands on runs in sessions of its own.
+    if mode.route {
+        if let (Some(line), Some(task)) = (mode.task_line.as_deref(), mode.job_task) {
+            crate::office::outcome::record_job(
+                pool,
+                thread_id,
+                architect.id,
+                line,
+                None,
+                "",
+                credits,
+                Some(task),
+            )
+            .await;
+        }
+    }
     // A job (work the bot was given, not a chat message) ends with its
     // outcome: the OUTCOME line becomes an italic line, and the job is kept.
     let job_body;
@@ -2042,10 +2202,12 @@ async fn deliver_reply(
     {
         let pool = pool.clone();
         let bot = architect.name.clone();
+        let session = crate::sessions::current();
         tokio::spawn(async move {
             crate::notify::bot_needs_owner(
                 &pool,
                 thread_id,
+                session,
                 &Uuid::new_v4().to_string(),
                 &bot,
                 kind,
@@ -2120,7 +2282,11 @@ async fn record_unanswered_job(
     outcome: crate::office::outcome::Outcome,
     note: &str,
 ) {
-    if let Some(task_line) = mode.task_line.as_deref().filter(|_| !mode.route) {
+    if let Some(task_line) = mode
+        .task_line
+        .as_deref()
+        .filter(|_| !mode.route || mode.job_task.is_some())
+    {
         crate::office::outcome::record_job(
             pool,
             thread_id,
@@ -2140,8 +2306,13 @@ pub(crate) fn spawn_agent_reply(
     thread_id: Uuid,
     agent_id: Uuid,
     user_id: Uuid,
-    mode: ReplyMode,
+    mut mode: ReplyMode,
 ) {
+    // The session this was asked in goes along (a task-local does not
+    // cross `spawn`).
+    if mode.session.is_none() {
+        mode.session = crate::sessions::current();
+    }
     tokio::spawn(run_agent_reply(state, thread_id, agent_id, user_id, mode));
 }
 
@@ -2197,6 +2368,47 @@ pub(crate) async fn run_agent_reply(
         let Some(agent) = agent else {
             return;
         };
+        // A job (work handed to the bot, not a person's message) is a
+        // session of its own, started now; a chat answer goes into the
+        // session it was asked in.
+        let mut mode = mode;
+        if mode.session.is_none() {
+            mode.session = crate::sessions::current();
+        }
+        // Work given to the bot (a task line): its own session. The
+        // Architect's routed tasks (a daily plan) too; their delegations
+        // then start sessions of their own.
+        let job = mode.task_line.is_some();
+        if job && mode.job_task.is_none() {
+            mode.job_task = crate::office::outcome::start_job(
+                &pool,
+                thread_id,
+                agent_id,
+                mode.task_line.as_deref().unwrap_or_default(),
+            )
+            .await;
+        }
+        let post_to = if job {
+            mode.job_task.or(mode.session)
+        } else {
+            mode.session
+        };
+        crate::sessions::within(post_to, answer_as(state, thread_id, agent, user_id, mode)).await;
+    }
+}
+
+/// The rest of [`run_agent_reply`]: the bot answers, inside the session it
+/// writes in.
+async fn answer_as(
+    state: AppState,
+    thread_id: Uuid,
+    agent: crate::models::Agent,
+    user_id: Uuid,
+    mode: ReplyMode,
+) {
+    let agent_id = agent.id;
+    {
+        let pool = state.pool.clone();
         let mut sys = match agent.instructions.clone() {
             Some(ins) if !ins.trim().is_empty() => ins.trim().to_string(),
             _ => format!(
@@ -2204,7 +2416,14 @@ pub(crate) async fn run_agent_reply(
                 agent.name
             ),
         };
-        let mut history = conversation_history(&pool, thread_id, 20).await;
+        // The conversation: the session it was asked in (or its own job's),
+        // not the whole room; the office's memory is in `sys`.
+        let mut history = conversation_history(
+            &pool,
+            thread_id,
+            mode.session.or_else(crate::sessions::current),
+        )
+        .await;
         // The Architect of a group chat is told who is on the team.
         let team = if mode.route {
             crate::office::group::roster(&pool, thread_id, agent_id)

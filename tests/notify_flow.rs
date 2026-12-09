@@ -161,6 +161,7 @@ async fn approvals_and_questions_reach_the_owner(pool: PgPool) {
     airobot::notify::bot_needs_owner(
         &pool,
         thread,
+        None,
         "note-1",
         "Sales Lead",
         "bot_question",
@@ -170,6 +171,7 @@ async fn approvals_and_questions_reach_the_owner(pool: PgPool) {
     airobot::notify::bot_needs_owner(
         &pool,
         thread,
+        None,
         "note-1",
         "Sales Lead",
         "bot_question",

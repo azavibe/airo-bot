@@ -17,6 +17,10 @@ pub struct NoteEvent {
     pub thread_id: Uuid,
     pub note_id: Uuid,
     pub note: serde_json::Value,
+    /// The live stream's event name: `note`, or `session_updated` (a
+    /// session of the room changed; `note` then holds `{id, thread_id}`).
+    /// Relays to other apps only pass on `note`.
+    pub event: &'static str,
 }
 
 impl NoteEvent {
@@ -33,6 +37,7 @@ impl NoteEvent {
         NoteEvent {
             thread_id,
             note_id,
+            event: "note",
             note: serde_json::json!({
                 "id": note_id,
                 "thread_id": thread_id,
@@ -52,6 +57,30 @@ impl NoteEvent {
             obj.insert("seq".to_string(), serde_json::json!(seq));
         }
         self
+    }
+
+    /// Adds the session (task) the note belongs to.
+    pub fn with_task(mut self, task_id: Option<Uuid>) -> Self {
+        if let Some(obj) = self.note.as_object_mut() {
+            obj.insert("task_id".to_string(), serde_json::json!(task_id));
+        }
+        self
+    }
+
+    /// A session of the room changed (a message, its state): the web app
+    /// re-reads that session's row.
+    pub fn session_updated(thread_id: Uuid, task_id: Uuid) -> Self {
+        NoteEvent {
+            thread_id,
+            note_id: task_id,
+            event: "session_updated",
+            note: serde_json::json!({ "id": task_id, "thread_id": thread_id }),
+        }
+    }
+
+    /// A message, not another kind of event.
+    pub fn is_note(&self) -> bool {
+        self.event == "note"
     }
 }
 

@@ -637,7 +637,7 @@ pub async fn actions(
 /// A bot's message in an office group chat goes to the owner's direct
 /// messages with the office's Slack app.
 pub async fn relay_note(state: &AppState, event: &NoteEvent) {
-    if event.note["author_kind"].as_str() != Some("agent") {
+    if !event.is_note() || event.note["author_kind"].as_str() != Some("agent") {
         return;
     }
     let Some(office) = crate::chat_apps::office_of_chat(&state.pool, event.thread_id).await else {

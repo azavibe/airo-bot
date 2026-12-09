@@ -124,6 +124,15 @@ app and the desktop app share one version number. A release is tagged
   and saving again replaces it.
 
 ### Changed
+- **Sessions, on the server.** Every message in an office's chats now
+  belongs to a session: a bot's job, a scheduled run, an approval, or a
+  chat, which ends after three quiet hours. A bot answering in a session
+  reads that session's messages, not the room's last 20, so a job's context
+  no longer mixes with other talk. Each room's messages so far are one
+  finished session, "Earlier messages". Notifications about a bot's message
+  open its session. The list of sessions in the chat comes next; the API is
+  there now (`GET /threads/:id/sessions`, `GET /sessions/:id/notes`,
+  `POST /sessions/:id/read`, `GET /threads/:id/away`).
 - **The chat opens where you left off.** A room opens at once on its first
   new message (under a "New" line) or on its newest one, instead of
   scrolling through the whole history; only messages that arrive while you

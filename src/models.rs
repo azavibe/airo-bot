@@ -175,6 +175,9 @@ pub struct Note {
     /// Live app record cards (references, see migration 0064).
     #[sqlx(default)]
     pub cards: Option<serde_json::Value>,
+    /// The session (a `tasks` row) this note belongs to (migration 0084).
+    #[sqlx(default)]
+    pub task_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow, Serialize)]

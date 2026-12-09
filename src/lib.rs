@@ -19,6 +19,7 @@ pub mod openrouter;
 pub mod phone;
 pub mod push;
 pub mod rate_limit;
+pub mod sessions;
 pub mod slack;
 pub mod state;
 pub mod sync;
@@ -289,6 +290,20 @@ pub fn app(state: AppState) -> Router {
         )
         .route("/t/{id}/events", get(handlers::threads::thread_live_events))
         .route("/threads/{id}/notes", post(handlers::threads::create_note))
+        .route(
+            "/threads/{id}/sessions",
+            get(handlers::sessions::list_sessions),
+        )
+        .route("/threads/{id}/away", get(handlers::sessions::away))
+        .route(
+            "/threads/{id}/away/seen",
+            post(handlers::sessions::away_seen),
+        )
+        .route(
+            "/sessions/{id}/notes",
+            get(handlers::sessions::session_notes),
+        )
+        .route("/sessions/{id}/read", post(handlers::sessions::mark_read))
         .route(
             "/threads/{id}/allow-private",
             post(handlers::threads::allow_private),

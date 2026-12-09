@@ -2025,7 +2025,8 @@ pub async fn admin_stats(
                WHERE w.owner_user_id = v.user_id AND w.deleted_at IS NULL AND a.deleted_at IS NULL)),
            (SELECT COUNT(*) FROM v WHERE user_id IS NOT NULL AND EXISTS (
                SELECT 1 FROM workspaces w JOIN tasks t ON t.workspace_id = w.id
-               WHERE w.owner_user_id = v.user_id AND t.status = 'completed'))",
+               WHERE w.owner_user_id = v.user_id AND t.status = 'completed'
+                 AND COALESCE(t.payload->>'kind', '') NOT IN ('chat', 'earlier')))",
     )
     .bind(days)
     .fetch_one(&state.pool)

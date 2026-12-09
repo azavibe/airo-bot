@@ -5,6 +5,7 @@ pub mod bots;
 pub mod connections;
 pub mod device;
 pub mod offices;
+pub mod sessions;
 pub mod team;
 pub mod threads;
 pub mod updates;
