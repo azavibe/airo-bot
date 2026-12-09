@@ -82,6 +82,10 @@ app and the desktop app share one version number. A release is tagged
   says so.
 
 ### Fixed
+- Sync with a desktop app checks a room or session that already exists
+  under the same id belongs to the account before it accepts messages for
+  it; a linked computer could otherwise add messages to someone else's room
+  whose id it knew.
 - A room's older messages can be reached again: the chat loads the newest
   50 and **Load earlier** brings 50 more each time, keeping your place,
   instead of stopping at the newest 500.
@@ -144,6 +148,14 @@ app and the desktop app share one version number. A release is tagged
   session and opens it; an open session has its own header (back, title,
   state, search in the session), shows the approval it waits on, and keeps
   what you read on the server, so it carries over to your other devices.
+- **Sessions sync between the desktop app and Airobot Cloud.** A linked
+  computer and the cloud now send each message with its session, and the
+  sessions themselves: each side shows the other's sessions in the list,
+  with their messages, state and title, and an answer written on either
+  side lands in the same session. The other side keeps a copy that only
+  sync changes and nothing there runs. Messages that synced before this
+  are placed in their sessions on the next sync, and a message from a
+  desktop app that predates sessions joins a session in the cloud.
 - **The chat opens where you left off.** A room opens at once on its first
   new message (under a "New" line) or on its newest one, instead of
   scrolling through the whole history; only messages that arrive while you

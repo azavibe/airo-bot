@@ -6,8 +6,9 @@
 //! only as an Argon2 hash, on the desktop only through `crypto::encrypt`).
 //! Then, every minute and on **Sync now**, the desktop sends the rows that
 //! changed on it and gets the cloud's changes back, over one endpoint:
-//! offices, rooms (and which bots answer there), messages, bots, apps and
-//! their records, contacts, memory and documents. No queue and no second
+//! offices, rooms (and which bots answer there), messages and the sessions
+//! they belong to, bots, apps and their records, contacts, memory and
+//! documents. No queue and no second
 //! database: each side keeps `changed_at` per row (a trigger) and cursors.
 //!
 //! - **The cloud is the source of truth.** The newest edit of a row wins
@@ -22,14 +23,21 @@
 //!   names (slugs) clash are renamed, never merged.
 //! - **Every row is checked** against the account: a key only ever reads or
 //!   writes its own person's offices, bots and rooms.
+//! - **A session** (a `tasks` row of a room) belongs to the side it started
+//!   on. The other side keeps a copy that only sync changes: nothing there
+//!   runs it (its executor is `chat`), its payload keeps only what the list
+//!   shows, and the side it started on is never changed by a copy. Messages
+//!   carry their session; one that arrives without a known session (from a
+//!   desktop that predates sessions) joins a session here.
 //!
 //! While a desktop is linked, the cloud runs the morning plan, check-ins and
 //! weekly reports for the offices; the desktop doesn't, so they aren't posted
 //! twice.
 //!
 //! TODO(air): removing a bot from a room, schedules, lessons and
-//! Drive-folder documents don't sync yet, and messages that arrive by sync
-//! show after a refresh rather than live.
+//! Drive-folder documents don't sync yet, messages that arrive by sync
+//! show after a refresh rather than live, and who read a session up to
+//! where stays on each side (messages already here count as read).
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -229,11 +237,40 @@ const TABLES: &[Table] = &[
         ],
         page: 500,
     },
+    // A room's sessions, as copies on the other side (see `session_copy`).
+    Table {
+        name: "tasks",
+        cols: &[
+            "id",
+            "workspace_id",
+            "thread_id",
+            "title",
+            "status",
+            "outcome",
+            "outcome_note",
+            "executor",
+            "payload",
+            "assigned_agent_id",
+            "needs_reply",
+            "created_by_actor_type",
+            "created_at",
+            "updated_at",
+            "deleted_at",
+        ],
+        users: &[],
+        refs: &[
+            ("workspace_id", "workspaces"),
+            ("thread_id", "threads"),
+            ("assigned_agent_id", "agents"),
+        ],
+        page: 500,
+    },
     Table {
         name: "notes",
         cols: &[
             "id",
             "thread_id",
+            "task_id",
             "author_agent_id",
             "author_user_id",
             "body",
@@ -245,7 +282,11 @@ const TABLES: &[Table] = &[
             "deleted_at",
         ],
         users: &["author_user_id"],
-        refs: &[("thread_id", "threads"), ("author_agent_id", "agents")],
+        refs: &[
+            ("thread_id", "threads"),
+            ("task_id", "tasks"),
+            ("author_agent_id", "agents"),
+        ],
         page: 500,
     },
     Table {
@@ -317,6 +358,12 @@ fn scope(table: &str) -> String {
             "(x.workspace_id IN ({OFFICES_OF}) OR (x.workspace_id IS NULL AND x.user_id = $1))"
         ),
         "thread_agents" | "notes" => format!("x.thread_id IN ({threads})"),
+        // A room's sessions; not a scheduled run that hasn't started (the
+        // Schedule doesn't sync) nor a desktop's reply request.
+        "tasks" => format!(
+            "x.workspace_id IN ({OFFICES_OF}) AND x.thread_id IN ({threads})
+             AND x.status <> 'scheduled' AND COALESCE(x.payload->>'kind', '') <> 'chat_reply'"
+        ),
         "documents" => format!("x.workspace_id IN ({OFFICES_OF}) AND x.kind <> 'drive'"),
         _ => format!("x.workspace_id IN ({OFFICES_OF})"),
     }
@@ -334,6 +381,10 @@ fn existing_scope(table: &str) -> String {
         "notes" => format!(
             "notes.thread_id IN (SELECT t.id FROM threads t WHERE t.workspace_id IN ({offices}) \
              OR (t.workspace_id IS NULL AND t.user_id = $3))"
+        ),
+        // Only a copy changes: a session that started here never does.
+        "tasks" => format!(
+            "tasks.workspace_id IN ({offices}) AND tasks.payload->>'synced' = 'true'"
         ),
         other => format!("{other}.workspace_id IN ({offices})"),
     }
@@ -360,7 +411,13 @@ fn upsert_sql(t: &Table) -> String {
         .collect();
     let sets = changing
         .iter()
-        .map(|c| format!("{c} = EXCLUDED.{c}"))
+        .map(|c| match (t.name, *c) {
+            // A message keeps its session when the other side names none.
+            ("notes", "task_id") => {
+                "task_id = COALESCE(EXCLUDED.task_id, notes.task_id)".to_string()
+            }
+            _ => format!("{c} = EXCLUDED.{c}"),
+        })
         .collect::<Vec<_>>()
         .join(", ");
     let mine = changing
@@ -373,6 +430,20 @@ fn upsert_sql(t: &Table) -> String {
         .map(|c| format!("EXCLUDED.{c}"))
         .collect::<Vec<_>>()
         .join(", ");
+    if t.name == "tasks" {
+        // A copy follows the side its session started on, whatever the
+        // times say (a message here moves the copy's `updated_at`); a copy
+        // passed on by another side only when it is newer.
+        return format!(
+            "INSERT INTO tasks ({list}) SELECT {list} FROM jsonb_populate_record(NULL::tasks, $1)
+             ON CONFLICT (id) DO UPDATE SET {sets}
+             WHERE {scope} AND ({mine}) IS DISTINCT FROM ({theirs})
+               AND (EXCLUDED.payload->>'origin' = 'true' OR tasks.updated_at < EXCLUDED.updated_at
+                    OR ($2 AND tasks.updated_at = EXCLUDED.updated_at))
+             RETURNING id",
+            scope = existing_scope(t.name),
+        );
+    }
     format!(
         "INSERT INTO {name} ({list}) SELECT {list} FROM jsonb_populate_record(NULL::{name}, $1)
          ON CONFLICT (id) DO UPDATE SET {sets}
@@ -390,6 +461,78 @@ fn uuid_of(row: &Map<String, Value>, col: &str) -> Option<Uuid> {
 
 fn stamp(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
+}
+
+/// The statuses a session copy may have: not `scheduled`, which the
+/// Schedule would run.
+const SESSION_STATUSES: [&str; 7] = [
+    "queued",
+    "assigned",
+    "running",
+    "waiting_approval",
+    "completed",
+    "failed",
+    "cancelled",
+];
+
+/// A session as the other side keeps it: a copy nothing there runs (its
+/// executor is `chat`), that only sync changes (`synced`), with only what
+/// the list shows from its payload. `origin` says the row comes from the
+/// side the session started on (`exporting`: this side, unless the row is
+/// itself a copy). False for a row that is not a room's session.
+fn session_copy(row: &mut Map<String, Value>, exporting: bool) -> bool {
+    let (kind, app_slug, origin) = {
+        let payload = row.get("payload").and_then(Value::as_object);
+        let short = |key: &str, max: usize| {
+            payload
+                .and_then(|p| p.get(key))
+                .and_then(Value::as_str)
+                .filter(|v| !v.is_empty() && v.chars().count() <= max)
+                .map(str::to_string)
+        };
+        let origin = if exporting {
+            payload.and_then(|p| p.get("synced")).is_none()
+        } else {
+            payload.and_then(|p| p.get("origin")) == Some(&Value::Bool(true))
+        };
+        (short("kind", 40), short("app_slug", 100), origin)
+    };
+    let status_ok = row
+        .get("status")
+        .and_then(Value::as_str)
+        .is_some_and(|s| SESSION_STATUSES.contains(&s));
+    let titled = row
+        .get("title")
+        .and_then(Value::as_str)
+        .is_some_and(|t| !t.trim().is_empty());
+    if !status_ok
+        || !titled
+        || kind.as_deref() == Some("chat_reply")
+        || row.get("thread_id").is_none_or(Value::is_null)
+    {
+        return false;
+    }
+    let mut payload = Map::new();
+    if let Some(kind) = kind {
+        payload.insert("kind".into(), json!(kind));
+    }
+    if let Some(slug) = app_slug {
+        payload.insert("app_slug".into(), json!(slug));
+    }
+    payload.insert("synced".into(), json!(true));
+    payload.insert("origin".into(), json!(origin));
+    row.insert("payload".into(), Value::Object(payload));
+    row.insert("executor".into(), json!("chat"));
+    if !row.get("needs_reply").is_some_and(Value::is_boolean) {
+        row.insert("needs_reply".into(), json!(false));
+    }
+    if !row
+        .get("created_by_actor_type")
+        .is_some_and(Value::is_string)
+    {
+        row.insert("created_by_actor_type".into(), json!("user"));
+    }
+    true
 }
 
 /// Ids that are the same thing under another id on the other side, per
@@ -475,6 +618,9 @@ async fn export(
             .filter_map(|(row, _)| {
                 let mut row = row.as_object()?.clone();
                 row.retain(|k, _| t.cols.contains(&k.as_str()));
+                if t.name == "tasks" && !session_copy(&mut row, true) {
+                    return None;
+                }
                 Some(Value::Object(row))
             })
             .collect();
@@ -511,6 +657,8 @@ struct Scope {
     threads: HashSet<Uuid>,
     apps: HashMap<Uuid, Uuid>,
     contacts: HashMap<Uuid, Uuid>,
+    /// Sessions, by their room.
+    sessions: HashMap<Uuid, Uuid>,
     people: HashSet<Uuid>,
 }
 
@@ -547,6 +695,13 @@ impl Scope {
         .bind(owner)
         .fetch_all(&mut **tx)
         .await?;
+        let sessions: Vec<(Uuid, Uuid)> = sqlx::query_as(&format!(
+            "SELECT id, thread_id FROM tasks
+             WHERE workspace_id IN ({OFFICES_OF}) AND thread_id IS NOT NULL"
+        ))
+        .bind(owner)
+        .fetch_all(&mut **tx)
+        .await?;
         let mut people = people;
         people.insert(owner);
         Ok(Self {
@@ -556,6 +711,7 @@ impl Scope {
             threads: threads.into_iter().collect(),
             apps: apps.into_iter().collect(),
             contacts: contacts.into_iter().collect(),
+            sessions: sessions.into_iter().collect(),
             people,
         })
     }
@@ -610,6 +766,11 @@ impl Scope {
                         == Some(&office);
                 app_ok && contact_ok && self.agent_ok(row, "created_by_agent_id")
             }
+            "tasks" => {
+                self.office(row).is_some()
+                    && uuid_of(row, "thread_id").is_some_and(|t| self.threads.contains(&t))
+                    && self.agent_ok(row, "assigned_agent_id")
+            }
             "notes" => {
                 uuid_of(row, "thread_id").is_some_and(|t| self.threads.contains(&t))
                     && self.agent_ok(row, "author_agent_id")
@@ -660,7 +821,20 @@ impl Scope {
                     self.contacts.insert(id, office);
                 }
             }
+            "tasks" => {
+                if let Some(room) = uuid_of(row, "thread_id") {
+                    self.sessions.insert(id, room);
+                }
+            }
             _ => {}
+        }
+    }
+
+    /// Whether a message's session is one of its room's here.
+    fn session_of_room(&self, row: &Map<String, Value>) -> bool {
+        match (uuid_of(row, "task_id"), uuid_of(row, "thread_id")) {
+            (Some(task), Some(room)) => self.sessions.get(&task) == Some(&room),
+            _ => false,
         }
     }
 }
@@ -823,6 +997,81 @@ async fn prepare(
     Ok(Plan::Upsert)
 }
 
+/// Sessions after an exchange, in the rooms it touched: a message that came
+/// without a session known here joins one (as if written now); messages
+/// that were already here count as read; each session's counts follow its
+/// messages; and a session whose newest message is a person's no longer
+/// waits on them.
+async fn sessions_after_sync(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: Uuid,
+    rooms: &[Uuid],
+    loose: &[Uuid],
+    were_here: &[Uuid],
+) -> Result<(), sqlx::Error> {
+    // id, room, bot author, person author, text
+    type Loose = (Uuid, Uuid, Option<Uuid>, Option<Uuid>, String);
+    let homeless: Vec<Loose> = sqlx::query_as(
+        "SELECT id, thread_id, author_agent_id, author_user_id, body FROM notes
+         WHERE id = ANY($1) AND task_id IS NULL AND deleted_at IS NULL
+         ORDER BY created_at, seq",
+    )
+    .bind(loose)
+    .fetch_all(&mut **tx)
+    .await?;
+    for (note, room, agent, person, body) in homeless {
+        let session =
+            crate::sessions::attach(tx, room, crate::sessions::Pick::Auto, agent, person, &body)
+                .await?;
+        if let Some(session) = session {
+            sqlx::query("UPDATE notes SET task_id = $2 WHERE id = $1")
+                .bind(note)
+                .bind(session)
+                .execute(&mut **tx)
+                .await?;
+        }
+    }
+    sqlx::query(
+        "INSERT INTO session_reads (user_id, task_id, last_read_seq)
+         SELECT $1, n.task_id, max(n.seq) FROM notes n
+         WHERE n.id = ANY($2) AND n.task_id IS NOT NULL
+         GROUP BY n.task_id
+         ON CONFLICT (user_id, task_id) DO UPDATE
+         SET last_read_seq = GREATEST(session_reads.last_read_seq, EXCLUDED.last_read_seq),
+             updated_at = now()",
+    )
+    .bind(owner)
+    .bind(were_here)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "UPDATE tasks t SET note_count = s.n, last_note_at = s.last, last_note_seq = s.seq
+         FROM (SELECT k.id,
+                      count(n.id) FILTER (WHERE n.deleted_at IS NULL)::int AS n,
+                      max(n.created_at) FILTER (WHERE n.deleted_at IS NULL) AS last,
+                      max(n.seq) FILTER (WHERE n.deleted_at IS NULL) AS seq
+               FROM tasks k LEFT JOIN notes n ON n.task_id = k.id
+               WHERE k.thread_id = ANY($1)
+               GROUP BY k.id) s
+         WHERE t.id = s.id
+           AND (t.note_count, t.last_note_at, t.last_note_seq) IS DISTINCT FROM (s.n, s.last, s.seq)",
+    )
+    .bind(rooms)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "UPDATE tasks t SET needs_reply = false, updated_at = now()
+         WHERE t.thread_id = ANY($1) AND t.needs_reply
+           AND (SELECT n.author_agent_id IS NULL AND n.author_user_id IS NOT NULL
+                FROM notes n WHERE n.task_id = t.id AND n.deleted_at IS NULL
+                ORDER BY n.created_at DESC, n.seq DESC LIMIT 1)",
+    )
+    .bind(rooms)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 /// Applies rows from the other side, in table order, each only if it is
 /// `owner`'s and newer than the copy here (or, with `incoming_wins_ties`,
@@ -848,6 +1097,10 @@ async fn apply(
     let mut out = Applied::default();
     let mut threads_touched: HashSet<Uuid> = HashSet::new();
     let mut documents_touched: Vec<Uuid> = Vec::new();
+    // Messages that came without a session known here, and messages that
+    // were already here (seen in the room before they had a session).
+    let mut loose: Vec<Uuid> = Vec::new();
+    let mut were_here: Vec<Uuid> = Vec::new();
     for t in TABLES {
         let Some(rows) = changes.get(t.name).and_then(Value::as_array) else {
             continue;
@@ -864,11 +1117,19 @@ async fn apply(
                 out.refused += 1;
                 continue;
             };
+            if t.name == "tasks" && !session_copy(&mut row, false) {
+                out.refused += 1;
+                continue;
+            }
+            if t.name == "notes" && !scope.session_of_room(&row) {
+                row.insert("task_id".into(), Value::Null);
+            }
             if !scope.allows(t.name, &row) {
                 out.refused += 1;
                 continue;
             }
             let mut step = (&mut *tx).begin().await?;
+            let was_here = t.name == "notes" && exists(&mut step, "notes", incoming).await?;
             let plan = match prepare(&mut step, t, &mut row, owner).await {
                 Ok(plan) => plan,
                 Err(error) => {
@@ -906,9 +1167,16 @@ async fn apply(
                     step.commit().await?;
                     out.applied += 1;
                     scope.learn(t.name, id, &row);
-                    if t.name == "notes" {
+                    if t.name == "notes" || t.name == "tasks" {
                         if let Some(thread) = uuid_of(&row, "thread_id") {
                             threads_touched.insert(thread);
+                        }
+                    }
+                    if t.name == "notes" {
+                        if was_here {
+                            were_here.push(id);
+                        } else if row.get("task_id").is_none_or(Value::is_null) {
+                            loose.push(id);
                         }
                     }
                     if t.name == "documents" {
@@ -916,9 +1184,39 @@ async fn apply(
                     }
                 }
                 Ok(None) => {
-                    // Not newer (or already here): nothing to do.
+                    // Not newer (or already here). A message here with no
+                    // session yet, or only "Earlier messages", takes the
+                    // session it has on the other side.
+                    if t.name == "notes" {
+                        if let Some(task) = uuid_of(&row, "task_id") {
+                            let moved = sqlx::query(
+                                "UPDATE notes n SET task_id = $2
+                                 WHERE n.id = $1 AND n.task_id IS DISTINCT FROM $2
+                                   AND (n.task_id IS NULL OR EXISTS(
+                                        SELECT 1 FROM tasks e
+                                        WHERE e.id = n.task_id AND e.payload->>'kind' = 'earlier'))
+                                   AND EXISTS(
+                                        SELECT 1 FROM tasks k
+                                        WHERE k.id = $2 AND k.thread_id = n.thread_id
+                                          AND COALESCE(k.payload->>'kind', '') <> 'earlier')",
+                            )
+                            .bind(incoming)
+                            .bind(task)
+                            .execute(&mut *step)
+                            .await?
+                            .rows_affected();
+                            if moved > 0 {
+                                were_here.push(incoming);
+                                if let Some(thread) = uuid_of(&row, "thread_id") {
+                                    threads_touched.insert(thread);
+                                }
+                            }
+                        }
+                    }
+                    // Not learned: what this account has here is in the
+                    // scope already, and a row under someone else's id
+                    // mustn't let the rows after it in.
                     step.commit().await?;
-                    scope.learn(t.name, incoming, &row);
                 }
                 Err(error) => {
                     tracing::warn!(?error, table = t.name, "a synced row wasn't applied");
@@ -941,6 +1239,7 @@ async fn apply(
         .bind(&ids)
         .execute(&mut *tx)
         .await?;
+        sessions_after_sync(&mut tx, owner, &ids, &loose, &were_here).await?;
     }
     // A document's passages are rebuilt from its text.
     for id in documents_touched {
