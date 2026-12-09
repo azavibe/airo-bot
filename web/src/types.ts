@@ -49,6 +49,56 @@ export interface Note {
   actions?: NoteAction[] | null;
   /** Live app record cards: references the app draws from the records. */
   cards?: NoteCardRef[] | null;
+  /** The session (a task) the note belongs to. */
+  task_id?: string | null;
+}
+
+/** Which sessions the office chat lists. */
+export type SessionShow = 'open' | 'needs_you' | 'working' | 'failed' | 'done' | 'all';
+
+/** A session's state: Open is the first three. */
+export type SessionState = 'needs_you' | 'working' | 'failed' | 'done';
+
+/** A session in a room's list (`GET /threads/:id/sessions`): a bot's job,
+ *  a scheduled run, an approval, or a chat. */
+export interface SessionRow {
+  id: string;
+  thread_id: string;
+  title: string;
+  state: SessionState;
+  /** The task's status (queued, running, waiting_approval, completed, …). */
+  status: string;
+  outcome?: string | null;
+  outcome_note?: string | null;
+  /** chat, chat_job, scheduled, record_change, improve, earlier, … */
+  kind?: string | null;
+  executor: string;
+  bot_id?: string | null;
+  bot_name?: string | null;
+  note_count: number;
+  /** Messages the viewer has not read (at most 100). */
+  unread: number;
+  last_note_at?: string | null;
+  last_note_seq?: number | null;
+  /** The first line of the newest message. */
+  preview?: string | null;
+  /** The app a proposed change is for. */
+  source?: string | null;
+  approval_id?: string | null;
+  created_at: string;
+  updated_at: string;
+  activity_at: string;
+}
+
+/** How many sessions each filter shows. */
+export type SessionCounts = Record<SessionShow, number>;
+
+/** "While you were away": since the last visit to the office. */
+export interface AwaySummary {
+  since: string | null;
+  need_you: number;
+  finished: number;
+  failed: number;
 }
 
 /** A conversion rule of an app: a record in `when_stage` can become a

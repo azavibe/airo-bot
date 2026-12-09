@@ -1,8 +1,10 @@
 import React, { useRef, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { Zap, X, Play, Square, ListChecks } from 'lucide-react';
+import { Zap, X, Play, Square, ListChecks, ChevronLeft, Search } from 'lucide-react';
 import { GUEST_EXAMPLES, GuestActions, OpenAuth } from './GuestWelcome';
 
-import { Thread, Note, Agent, NoteAction, OfficeApp } from '../types';
+import { Thread, Note, Agent, NoteAction, OfficeApp, SessionRow, Approval } from '../types';
+import { ApprovalCard } from './AppsPanel';
+import { STATE_LABELS } from '../utils/sessions';
 import { AppRecordCard } from './AppRecordCard';
 import { formatCredits, roomName } from '../utils/format';
 import { Markdown, questionsIn } from '../utils/markdown';
@@ -134,6 +136,23 @@ interface ChatStreamProps {
   creditLimit?: 'daily' | 'balance' | null;
   upgradeUrl?: string | null;
   onUseOwnKey?: () => void;
+  /** The room's sessions, shown in place of the messages while no session
+   *  is open. Without it the room shows its messages as one stream. */
+  sessionList?: React.ReactNode;
+  /** The open session: its header (back, title, state) replaces the room's. */
+  session?: SessionRow | null;
+  /** Back to the list of sessions. */
+  onCloseSession?: () => void;
+  /** Searches the open session's messages. */
+  onSearchSession?: (q: string) => Promise<Note[]>;
+  /** The approval the open session waits on: its card follows the messages. */
+  sessionApproval?: Approval | null;
+  onDecideApproval?: (id: string, decision: 'approved' | 'rejected') => Promise<boolean>;
+  /** How far the person had read (the server's place, for a session);
+   *  undefined uses what this device remembers for the room. */
+  seenSeq?: number | null;
+  /** The newest message shown, each time it changes (a session is read). */
+  onSeen?: (seq: number) => void;
 }
 
 export const ChatStream: React.FC<ChatStreamProps> = ({
@@ -166,6 +185,14 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
   creditLimit,
   upgradeUrl,
   onUseOwnKey,
+  sessionList,
+  session = null,
+  onCloseSession,
+  onSearchSession,
+  sessionApproval = null,
+  onDecideApproval,
+  seenSeq,
+  onSeen,
 }) => {
   const listRef = useRef<HTMLDivElement>(null);
   const [limitDismissed, setLimitDismissed] = useState<string | null>(null);
@@ -174,16 +201,21 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
   const showLimit = !!creditLimit && limitDismissed !== creditLimit;
   const t = useT();
 
-  // The notes shown are this room's (not the last room's, still loading).
-  const ready = !!thread && (notesLoadedFor === undefined || notesLoadedFor === thread.id);
+  // What is shown: the open session, else the room. The notes shown are
+  // its own (not the last one's, still loading).
+  const viewKey = session?.id ?? thread?.id ?? null;
+  const ready = !!thread && (notesLoadedFor === undefined || notesLoadedFor === viewKey);
   const mine = (n: Note) =>
     n.id.startsWith('local-') || (n.author_kind === 'human' && (!myUserId || n.author_user_id === myUserId));
   // What was already seen when the room opened, fixed for this visit, so
   // the "New" line stays put while messages arrive.
   const seenAtOpen = useMemo(
-    () => (ready && thread ? { seen: readLastSeen(thread.id), newest: newestSeq(notes) } : null),
-    // Only a newly opened (or newly loaded) room re-reads it.
-    [thread?.id, ready]
+    () =>
+      ready && thread
+        ? { seen: seenSeq !== undefined ? seenSeq : readLastSeen(thread.id), newest: newestSeq(notes) }
+        : null,
+    // Only a newly opened (or newly loaded) room or session re-reads it.
+    [viewKey, ready]
   );
   const firstUnread =
     seenAtOpen && seenAtOpen.seen !== null
@@ -220,10 +252,10 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
 
   useLayoutEffect(() => {
     const el = listRef.current;
-    if (!el || !ready || !thread) return;
+    if (!el || !ready || !thread || !viewKey) return;
     const last = notes[notes.length - 1];
-    if (openedFor.current !== thread.id) {
-      openedFor.current = thread.id;
+    if (openedFor.current !== viewKey) {
+      openedFor.current = viewKey;
       lastNoteId.current = last?.id ?? null;
       prepending.current = null;
       setOpenSteps([]);
@@ -254,14 +286,44 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
         el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
       }
     }
-  }, [notes, ready, thread?.id]);
+  }, [notes, ready, viewKey]);
 
-  // Everything shown counts as seen on this device.
+  // Everything shown counts as seen: a session tells the server, a room
+  // without sessions remembers it on this device.
   useEffect(() => {
     if (!ready || !thread) return;
     const newest = newestSeq(notes);
-    if (newest !== null) writeLastSeen(thread.id, newest);
+    if (newest === null) return;
+    if (onSeen) onSeen(newest);
+    else writeLastSeen(thread.id, newest);
   }, [notes, ready, thread]);
+
+  // Search in the open session: matching messages replace the column
+  // until the search is cleared.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchText, setSearchText] = useState('');
+  const [found, setFound] = useState<Note[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  useEffect(() => {
+    setSearchOpen(false);
+    setSearchText('');
+    setFound(null);
+  }, [viewKey]);
+  const runSearch = async () => {
+    const q = searchText.trim();
+    if (!q || !onSearchSession) {
+      setFound(null);
+      return;
+    }
+    setSearching(true);
+    try {
+      setFound(await onSearchSession(q));
+    } catch {
+      setFound([]);
+    } finally {
+      setSearching(false);
+    }
+  };
 
   const loadEarlier = async () => {
     const el = listRef.current;
@@ -569,6 +631,11 @@ ${a}`)
         {t('Write what you need. The Architect hands it to the right bot, and every bot sees the same conversation. To talk to one bot directly, mention it with @name, or open its room.')}
       </div>
     </>
+  ) : session ? (
+    <>
+      <div className="text-sm font-medium text-neutral-300">{t('No messages in this session yet')}</div>
+      <div className="text-xs text-neutral-400 max-w-sm mt-1">{t('Write below to reply in this session.')}</div>
+    </>
   ) : thread.title === '#assistant' ? (
     <>
       <div className="text-sm font-medium text-neutral-300">{t('Ask your Assistant anything')}</div>
@@ -584,6 +651,120 @@ ${a}`)
       </div>
     </>
   );
+
+  // An open session's header: back to the list, its title, who and where
+  // from, its state, and search.
+  const stateTone: Record<SessionRow['state'], string> = {
+    needs_you: 'bg-amber-400 text-black',
+    working: 'border border-white/15 text-neutral-200',
+    failed: 'border border-red-400/50 text-red-300',
+    done: 'border border-white/10 text-neutral-400',
+  };
+  const closeSearch = () => {
+    setSearchOpen(false);
+    setSearchText('');
+    setFound(null);
+  };
+  const sessionHeader = session ? (
+    <div className="panel-header gap-2 pl-2.5 pr-3.5 sm:pr-4 border-b border-white/[0.08]">
+      <button
+        type="button"
+        onClick={onCloseSession}
+        aria-label={t('Back to sessions')}
+        title={t('Back to sessions')}
+        className="w-8 h-8 rounded-[10px] flex items-center justify-center flex-shrink-0 text-neutral-400 hover:text-white hover:bg-white/[0.06] transition-colors"
+      >
+        <ChevronLeft className="w-[18px] h-[18px]" aria-hidden="true" />
+      </button>
+      <div className="min-w-0 flex-1">
+        <h2 className="text-[15px] font-semibold text-white tracking-tight truncate leading-tight">{session.title}</h2>
+        <div className="text-[10.5px] leading-tight text-neutral-400 truncate">
+          {[
+            session.bot_name || t('You'),
+            session.source ? t('from {source}', { source: session.source }) : null,
+            session.note_count === 1 ? t('1 message') : t('{n} messages', { n: session.note_count }),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </div>
+      </div>
+      <span
+        className={`h-[26px] px-2.5 rounded-full text-[11.5px] font-semibold flex items-center flex-shrink-0 whitespace-nowrap ${
+          stateTone[session.state]
+        }`}
+      >
+        {t(STATE_LABELS[session.state])}
+      </span>
+      {onSearchSession && (
+        <button
+          type="button"
+          aria-label={t('Search in this session')}
+          title={t('Search in this session')}
+          aria-pressed={searchOpen}
+          onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
+          className={`w-[30px] h-[30px] rounded-full border flex items-center justify-center flex-shrink-0 transition-colors ${
+            searchOpen ? 'border-white/30 text-white' : 'border-white/10 text-neutral-400 hover:text-white hover:border-white/20'
+          }`}
+        >
+          <Search className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  ) : null;
+  const searchBar =
+    session && searchOpen ? (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void runSearch();
+        }}
+        className="flex-shrink-0 flex items-center gap-2 px-4 py-1.5 border-b border-white/[0.08]"
+      >
+        <Search className="w-3.5 h-3.5 text-neutral-500 flex-shrink-0" aria-hidden="true" />
+        <input
+          autoFocus
+          value={searchText}
+          onChange={(e) => setSearchText(e.target.value)}
+          placeholder={t('Search this session…')}
+          aria-label={t('Search in this session')}
+          maxLength={200}
+          className="flex-1 min-w-0 h-8 bg-transparent text-[13px] text-white outline-none placeholder-neutral-500 select-text"
+        />
+        {found !== null && (
+          <span className="text-[11.5px] text-neutral-500 whitespace-nowrap">
+            {found.length === 1 ? t('1 found') : t('{n} found', { n: found.length })}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={closeSearch}
+          aria-label={t('Close search')}
+          className="w-7 h-7 rounded-full flex items-center justify-center text-neutral-400 hover:text-white hover:bg-white/[0.06] flex-shrink-0"
+        >
+          <X className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      </form>
+    ) : null;
+  const searchResults =
+    found === null ? null : found.length === 0 ? (
+      <div className="flex-1 flex items-center justify-center text-sm text-neutral-400">
+        {searching ? t('Loading…') : t('Nothing found in this session')}
+      </div>
+    ) : (
+      <div className="space-y-5">
+        {found.map((n) => (
+          <div key={n.id} onContextMenu={(e) => onNoteContext(e, n)}>
+            <div className="flex items-center gap-2 text-[12px] mb-1">
+              <span className="font-semibold text-neutral-100">{n.author_name || 'Bot'}</span>
+              <span className="text-[10px] text-neutral-500">
+                {dayLabel(n.created_at, t('Today'), t('Yesterday'))} {timeOf(n)}
+              </span>
+            </div>
+            <Markdown text={n.body} className="text-[14px] leading-relaxed text-neutral-200 select-text" />
+          </div>
+        ))}
+      </div>
+    );
 
   return (
     <div
@@ -620,7 +801,9 @@ ${a}`)
           <div className="text-xs text-neutral-300">{t('PDF, Word, text, CSV or HTML. Your bots can read them.')}</div>
         </div>
       )}
-      {/* Room header: the room, and who answers here with which AI */}
+      {/* Room header: the room, and who answers here with which AI. An
+          open session has its own header instead. */}
+      {sessionHeader ?? (
       <div className="panel-header justify-between gap-2 sm:gap-3 px-4 sm:px-5 border-b border-white/[0.08]">
         <div className="flex items-center gap-2 min-w-0 flex-1">
           {thread && !isGroup && roomBots.length > 0 && (
@@ -709,6 +892,8 @@ ${a}`)
           </div>
         )}
       </div>
+      )}
+      {searchBar}
 
       {thread && paused && (
         // Theme colours only (white/neutral follow light and dark themes),
@@ -728,9 +913,14 @@ ${a}`)
       {/* Message stream: one centred column, like a chat assistant. Your
           messages are right-aligned bubbles; a bot's words are plain text
           under its name, using the whole column. */}
+      {sessionList && !session && thread && !isGuest ? (
+        sessionList
+      ) : (
       <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto [overflow-anchor:none]" onScroll={onListScroll}>
         <div className="max-w-3xl mx-auto px-5 py-5 min-h-full flex flex-col">
-          {notes.length === 0 || isGuest || !thread ? (
+          {searchResults ? (
+            searchResults
+          ) : (notes.length === 0 && !sessionApproval && (ready || !session)) || isGuest || !thread ? (
             <div className="flex-1 flex flex-col items-center justify-center text-center p-6 text-neutral-500">
               {emptyState}
             </div>
@@ -798,10 +988,17 @@ ${a}`)
                   </React.Fragment>
                 );
               })}
+              {/* The approval this session waits on, as in Approvals. */}
+              {sessionApproval && sessionApproval.status === 'pending' && onDecideApproval && (
+                <div className={items.length > 0 ? 'mt-6' : ''}>
+                  <ApprovalCard approval={sessionApproval} onDecide={onDecideApproval} />
+                </div>
+              )}
             </>
           )}
         </div>
       </div>
+      )}
 
       {showLimit && (
         <div

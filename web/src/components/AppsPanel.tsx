@@ -52,7 +52,9 @@ interface AppsPanelProps {
   scheduleBots?: Agent[];
 }
 
-const ApprovalCard: React.FC<{
+/** An approval waiting on a decision, with Reject and Approve (also shown
+ *  in its session in the chat). */
+export const ApprovalCard: React.FC<{
   approval: Approval;
   onDecide: (id: string, decision: 'approved' | 'rejected') => Promise<boolean>;
 }> = ({ approval, onDecide }) => {

@@ -130,9 +130,20 @@ app and the desktop app share one version number. A release is tagged
   reads that session's messages, not the room's last 20, so a job's context
   no longer mixes with other talk. Each room's messages so far are one
   finished session, "Earlier messages". Notifications about a bot's message
-  open its session. The list of sessions in the chat comes next; the API is
-  there now (`GET /threads/:id/sessions`, `GET /sessions/:id/notes`,
-  `POST /sessions/:id/read`, `GET /threads/:id/away`).
+  open its session. API: `GET /threads/:id/sessions`,
+  `GET /sessions/:id/notes`, `POST /sessions/:id/read`,
+  `GET /threads/:id/away`.
+- **The office chat is a list of sessions**, like a list of pull requests,
+  in the middle of the chat panel (everything around it stays). One
+  **Filter** menu picks what to show (Open, Needs you, Working, Failed,
+  Done, All, each with a count) and which bot; a line says what happened
+  while you were away ("2 need you · 5 finished · 1 failed") with **Mark
+  seen**. Each row shows the title, your unread count, who is on it, what
+  it is doing and when, and its message count; **Show older sessions**
+  loads more, and the list updates live. Writing on the list starts a new
+  session and opens it; an open session has its own header (back, title,
+  state, search in the session), shows the approval it waits on, and keeps
+  what you read on the server, so it carries over to your other devices.
 - **The chat opens where you left off.** A room opens at once on its first
   new message (under a "New" line) or on its newest one, instead of
   scrolling through the whole history; only messages that arrive while you
