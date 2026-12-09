@@ -452,6 +452,181 @@ async fn json_thread_past_the_note_cap_returns_the_newest_notes_oldest_first(poo
     assert_eq!(notes[499]["author_kind"], "human");
 }
 
+/// A JSON page of a thread's notes, the way the web app asks for one.
+async fn notes_page(pool: &PgPool, cookie: Option<&str>, uri: &str) -> common::TestResponse {
+    let mut req = get_request(uri, cookie);
+    req.headers_mut()
+        .insert("accept", "application/json".parse().unwrap());
+    send(pool.clone(), req).await
+}
+
+/// Writes notes "note 1".."note n" in order (so `seq` follows the number)
+/// and keeps the thread's counter in step, as the app's own writes do.
+async fn fill_thread(pool: &PgPool, thread_id: &str, owner_handle: &str, n: i32) {
+    let thread_uuid = Uuid::parse_str(thread_id).expect("thread uuid");
+    let owner_id: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE handle = $1")
+        .bind(owner_handle)
+        .fetch_one(pool)
+        .await
+        .expect("owner id");
+    sqlx::query(
+        "INSERT INTO notes (thread_id, author_user_id, body, kind)
+         SELECT $1, $2, 'note ' || i, 'comment'::note_kind
+         FROM generate_series(1, $3) AS i",
+    )
+    .bind(thread_uuid)
+    .bind(owner_id)
+    .bind(n)
+    .execute(pool)
+    .await
+    .expect("insert notes");
+    sqlx::query("UPDATE threads SET note_count = note_count + $2 WHERE id = $1")
+        .bind(thread_uuid)
+        .bind(n)
+        .execute(pool)
+        .await
+        .expect("count notes");
+}
+
+#[sqlx::test]
+async fn json_thread_pages_back_through_older_notes_without_gaps_or_repeats(pool: PgPool) {
+    let owner = sign_in(&pool, "owner@example.com", "owner").await;
+    let thread_id = create_private_thread(&pool, &owner, "long room").await;
+    fill_thread(&pool, &thread_id, "owner", 120).await;
+    // A deleted note in the middle takes no place in any page.
+    sqlx::query("UPDATE notes SET deleted_at = now() WHERE body = 'note 60'")
+        .execute(&pool)
+        .await
+        .expect("delete one");
+    sqlx::query("UPDATE threads SET note_count = note_count - 1 WHERE id = $1")
+        .bind(Uuid::parse_str(&thread_id).expect("uuid"))
+        .execute(&pool)
+        .await
+        .expect("count");
+
+    // The first page: the newest 50, oldest first, and how many are left.
+    let first = notes_page(
+        &pool,
+        Some(&owner),
+        &format!("/threads/{thread_id}?limit=50"),
+    )
+    .await;
+    assert_eq!(first.status, StatusCode::OK);
+    assert_eq!(first.body["has_more"], true);
+    assert_eq!(first.body["earlier"], 69, "119 notes, 50 shown");
+    let mut pages = vec![first.body["notes"].as_array().expect("notes").clone()];
+    assert_eq!(pages[0].len(), 50);
+    assert_eq!(pages[0][49]["body"], "note 120");
+
+    // Earlier pages, each just before the oldest note already shown.
+    loop {
+        let oldest = pages.last().expect("page")[0]["seq"].as_i64().expect("seq");
+        let res = notes_page(
+            &pool,
+            Some(&owner),
+            &format!("/threads/{thread_id}?before_seq={oldest}&limit=50"),
+        )
+        .await;
+        assert_eq!(res.status, StatusCode::OK);
+        let notes = res.body["notes"].as_array().expect("notes").clone();
+        let more = res.body["has_more"] == true;
+        if more {
+            assert!(res.body["earlier"].is_null(), "an older page cannot count");
+        } else {
+            assert_eq!(res.body["earlier"], 0);
+        }
+        pages.push(notes);
+        if !more {
+            break;
+        }
+        assert!(pages.len() < 10, "paging must end");
+    }
+    assert_eq!(pages.len(), 3);
+    assert_eq!(pages[1].len(), 50);
+    assert_eq!(pages[2].len(), 19);
+
+    // Put together oldest first, the pages are every note exactly once.
+    let bodies: Vec<String> = pages
+        .iter()
+        .rev()
+        .flatten()
+        .map(|n| n["body"].as_str().expect("body").to_string())
+        .collect();
+    let expected: Vec<String> = (1..=120)
+        .filter(|i| *i != 60)
+        .map(|i| format!("note {i}"))
+        .collect();
+    assert_eq!(bodies, expected);
+    let seqs: Vec<i64> = pages
+        .iter()
+        .rev()
+        .flatten()
+        .map(|n| n["seq"].as_i64().expect("seq"))
+        .collect();
+    assert!(seqs.windows(2).all(|w| w[0] < w[1]), "no repeats, in order");
+}
+
+#[sqlx::test]
+async fn json_thread_page_size_is_kept_within_the_cap(pool: PgPool) {
+    let owner = sign_in(&pool, "owner@example.com", "owner").await;
+    let thread_id = create_private_thread(&pool, &owner, "small room").await;
+    fill_thread(&pool, &thread_id, "owner", 3).await;
+
+    let none = notes_page(
+        &pool,
+        Some(&owner),
+        &format!("/threads/{thread_id}?limit=0"),
+    )
+    .await;
+    assert_eq!(none.status, StatusCode::OK);
+    assert_eq!(none.body["notes"].as_array().expect("notes").len(), 1);
+    assert_eq!(none.body["has_more"], true);
+    assert_eq!(none.body["earlier"], 2);
+
+    let all = notes_page(
+        &pool,
+        Some(&owner),
+        &format!("/threads/{thread_id}?limit=99999"),
+    )
+    .await;
+    assert_eq!(all.body["notes"].as_array().expect("notes").len(), 3);
+    assert_eq!(all.body["has_more"], false);
+    assert_eq!(all.body["earlier"], 0);
+
+    // Nothing is older than the first note.
+    let first_seq = all.body["notes"][0]["seq"].as_i64().expect("seq");
+    let past = notes_page(
+        &pool,
+        Some(&owner),
+        &format!("/threads/{thread_id}?before_seq={first_seq}"),
+    )
+    .await;
+    assert_eq!(past.body["notes"].as_array().expect("notes").len(), 0);
+    assert_eq!(past.body["has_more"], false);
+}
+
+#[sqlx::test]
+async fn older_pages_keep_the_room_private(pool: PgPool) {
+    let owner = sign_in(&pool, "owner@example.com", "owner").await;
+    let stranger = sign_in(&pool, "stranger@example.com", "stranger").await;
+    let thread_id = create_private_thread(&pool, &owner, "private room").await;
+    fill_thread(&pool, &thread_id, "owner", 5).await;
+    let uri = format!("/threads/{thread_id}?before_seq=999999999&limit=50");
+
+    let anon = notes_page(&pool, None, &uri).await;
+    assert_eq!(anon.status, StatusCode::UNAUTHORIZED);
+    let other = notes_page(&pool, Some(&stranger), &uri).await;
+    assert_eq!(other.status, StatusCode::FORBIDDEN);
+    assert!(other.body.get("notes").is_none(), "no notes leak");
+    let missing = notes_page(
+        &pool,
+        Some(&stranger),
+        &format!("/threads/{}?before_seq=10&limit=50", Uuid::new_v4()),
+    )
+    .await;
+    assert_eq!(missing.status, StatusCode::NOT_FOUND);
+}
+
 // ---------- POST /threads/:id/notes -- the command rule ----------
 
 #[sqlx::test]
@@ -930,6 +1105,8 @@ async fn thread_live_events_streams_new_notes(pool: PgPool) {
     let text = String::from_utf8_lossy(&data);
     assert!(text.contains("event: note"));
     assert!(text.contains("instant live update"));
+    // The web app orders, pages and marks unread by `seq`.
+    assert!(text.contains("\"seq\":"), "the live note carries its seq");
 }
 
 #[sqlx::test]

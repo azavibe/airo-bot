@@ -13,11 +13,12 @@ import { RecordsProvider } from './state/records';
 import type { RecordEventMessage } from './state/records';
 import { lazyScreen, preloadScreens } from './utils/lazyScreen';
 import { NameDialog, ConfirmDialog, NewRoomDialog } from './components/Dialogs';
-import { applyAccountLanguage, useT } from './i18n';
+import { applyAccountLanguage, translate, useT } from './i18n';
 import type { OfficeEdit } from './components/EditOfficeDialog';
 import { roomsOf, roomLabel } from './components/Sidebar';
 import type { OfficeSetup } from './components/OnboardModal';
 import { botModelLabel, roomName } from './utils/format';
+import { NOTES_PAGE, oldestSeq } from './utils/chat';
 import { Bell, X, Check } from 'lucide-react';
 import { startUpdateChecks } from './state/updates';
 import { keepGuestDraft, takeGuestDraft } from './utils/guestDraft';
@@ -241,6 +242,12 @@ export const App: React.FC = () => {
   // A notification opens its chat: /chat?room=<id> (src/notify.rs).
   const [activeThreadId, setActiveThreadId] = useState<string | null>(roomFromUrl);
   const [notes, setNotes] = useState<Note[]>([]);
+  // Which room `notes` belongs to, and whether older messages are left to load.
+  const [notesPage, setNotesPage] = useState<{ threadId: string | null; hasMore: boolean; earlier: number | null }>({
+    threadId: null,
+    hasMore: false,
+    earlier: null,
+  });
   const [apps, setApps] = useState<OfficeApp[]>([]);
   const [activeAppSlug, setActiveAppSlug] = useState<string | null>(() =>
     appSlugFromPath(window.location.pathname)
@@ -757,12 +764,18 @@ export const App: React.FC = () => {
     if (!activeThreadId) return;
     let cancelled = false;
 
+    // The newest page; "Load earlier" fetches the ones before it.
     const loadThreadNotes = () => {
-      fetch(`/threads/${activeThreadId}`, { headers: { Accept: 'application/json' } })
+      fetch(`/threads/${activeThreadId}?limit=${NOTES_PAGE}`, { headers: { Accept: 'application/json' } })
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (!cancelled && data?.notes) {
             setNotes(data.notes);
+            setNotesPage({
+              threadId: activeThreadId,
+              hasMore: !!data.has_more,
+              earlier: typeof data.earlier === 'number' ? data.earlier : null,
+            });
           }
         })
         .catch(() => {});
@@ -801,6 +814,37 @@ export const App: React.FC = () => {
       eventSource.close();
     };
   }, [activeThreadId]);
+
+  // "Load earlier": the page of messages just before the oldest one shown.
+  const loadEarlierNotes = useCallback(async () => {
+    const threadId = notesPage.threadId;
+    const before = oldestSeq(notes);
+    if (!threadId || before === null || !notesPage.hasMore) return;
+    try {
+      const res = await fetch(`/threads/${threadId}?before_seq=${before}&limit=${NOTES_PAGE}`, {
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) throw new Error('load');
+      const data = await res.json();
+      const older: Note[] = Array.isArray(data?.notes) ? data.notes : [];
+      setNotes((prev) => {
+        if (prev[0]?.thread_id && prev[0].thread_id !== threadId) return prev;
+        const have = new Set(prev.map((n) => n.id));
+        return [...older.filter((n) => !have.has(n.id)), ...prev];
+      });
+      setNotesPage((p) =>
+        p.threadId !== threadId
+          ? p
+          : {
+              threadId,
+              hasMore: !!data?.has_more,
+              earlier: data?.has_more ? (p.earlier === null ? null : Math.max(p.earlier - older.length, 0) || null) : 0,
+            }
+      );
+    } catch {
+      showError(translate('Could not load earlier messages. Please try again.'));
+    }
+  }, [notes, notesPage]);
 
   // The wallet changes as bots answer on the platform's AI; re-read it so
   // the chat can say when a credit limit is reached.
@@ -955,6 +999,7 @@ export const App: React.FC = () => {
     const serverId: string | undefined = created?.id ?? created?.note?.id;
     const newNote: Note = {
       id: serverId ?? `local-${Math.random().toString(36).slice(2)}`,
+      seq: typeof (created?.seq ?? created?.note?.seq) === 'number' ? created?.seq ?? created?.note?.seq : undefined,
       thread_id: activeThreadId,
       body: text,
       author_user_id: userProfile?.id || 'user',
@@ -1776,6 +1821,11 @@ export const App: React.FC = () => {
                   thread={activeThread}
                   officeName={activeThread?.kind === 'office' ? activeOffice?.name : undefined}
                   notes={notes}
+                  notesLoadedFor={notesPage.threadId}
+                  hasEarlier={notesPage.threadId === activeThreadId && notesPage.hasMore}
+                  earlierCount={notesPage.earlier}
+                  onLoadEarlier={loadEarlierNotes}
+                  myUserId={userProfile?.id}
                   roomBots={roomBots}
                   onOpenBot={isGuest ? undefined : openBot}
                   onAction={isGuest ? undefined : handleNoteAction}

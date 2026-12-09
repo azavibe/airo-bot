@@ -558,7 +558,19 @@ const words: Dictionary = {
   "Email isn’t set up on this server yet.": "El correo aún no está configurado en este servidor.",
   "To {email}, when something has waited a few minutes. At most one email every 15 minutes.": "A {email}, cuando algo lleva unos minutos esperando. Como mucho un correo cada 15 minutos.",
   "When something has waited a few minutes. At most one email every 15 minutes.": "Cuando algo lleva unos minutos esperando. Como mucho un correo cada 15 minutos.",
-  "Email notifications": "Notificaciones por correo"
+  "Email notifications": "Notificaciones por correo",
+  "Could not load earlier messages. Please try again.": "No se pudieron cargar los mensajes anteriores. Inténtalo de nuevo.",
+  "Loading…": "Cargando…",
+  "1 earlier message · Load earlier": "1 mensaje anterior · Cargar",
+  "{n} earlier messages · Load earlier": "{n} mensajes anteriores · Cargar",
+  "Load earlier": "Cargar anteriores",
+  "Today": "Hoy",
+  "Yesterday": "Ayer",
+  "New messages": "Mensajes nuevos",
+  "New": "Nuevo",
+  "{bot} did {n} things": "{bot} hizo {n} cosas",
+  "Hide": "Ocultar",
+  "Show": "Mostrar"
 };
 
 export default words;

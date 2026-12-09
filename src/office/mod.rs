@@ -268,11 +268,11 @@ pub async fn try_post_office_note(
     let bot = office_bot_agent(&state.pool, owner).await?;
 
     let mut tx = state.pool.begin().await?;
-    let inserted: Option<(Uuid, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+    let inserted: Option<(Uuid, i64, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
         "INSERT INTO notes (thread_id, author_agent_id, body, kind, idempotency_key)
          VALUES ($1, $2, $3, 'status'::note_kind, $4)
          ON CONFLICT (thread_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
-         RETURNING id, created_at",
+         RETURNING id, seq, created_at",
     )
     .bind(thread_id)
     .bind(bot)
@@ -280,7 +280,7 @@ pub async fn try_post_office_note(
     .bind(idempotency_key)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((note_id, created_at)) = inserted else {
+    let Some((note_id, seq, created_at)) = inserted else {
         return Ok(false);
     };
     sqlx::query(
@@ -292,14 +292,17 @@ pub async fn try_post_office_note(
     .await?;
     tx.commit().await?;
 
-    let _ = state.note_sender.send(NoteEvent::new(
-        thread_id,
-        note_id,
-        None,
-        Some(OFFICE_BOT_NAME),
-        body,
-        "status",
-        created_at,
-    ));
+    let _ = state.note_sender.send(
+        NoteEvent::new(
+            thread_id,
+            note_id,
+            None,
+            Some(OFFICE_BOT_NAME),
+            body,
+            "status",
+            created_at,
+        )
+        .with_seq(seq),
+    );
     Ok(true)
 }

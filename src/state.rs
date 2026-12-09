@@ -45,6 +45,14 @@ impl NoteEvent {
             }),
         }
     }
+
+    /// Adds the note's `seq`, the order the web app pages and marks unread by.
+    pub fn with_seq(mut self, seq: i64) -> Self {
+        if let Some(obj) = self.note.as_object_mut() {
+            obj.insert("seq".to_string(), serde_json::json!(seq));
+        }
+        self
+    }
 }
 
 #[derive(Clone)]

@@ -635,6 +635,7 @@ pub async fn note_feedback(
 #[derive(sqlx::FromRow)]
 struct NoteRow {
     id: Uuid,
+    seq: i64,
     author_user_id: Option<Uuid>,
     body: String,
     kind: NoteKind,
@@ -645,7 +646,7 @@ struct NoteRow {
 
 async fn fetch_note_rows(pool: &PgPool, thread_id: Uuid) -> Result<Vec<NoteRow>, AppError> {
     let rows = sqlx::query_as::<_, NoteRow>(
-        "SELECT n.id, n.author_user_id, n.body, n.kind, n.created_at,
+        "SELECT n.id, n.seq, n.author_user_id, n.body, n.kind, n.created_at,
                 u.handle AS author_handle, a.name AS author_agent_name
          FROM notes n
          LEFT JOIN users u ON u.id = n.author_user_id
@@ -688,6 +689,7 @@ fn note_event(thread_id: Uuid, row: &NoteRow) -> crate::state::NoteEvent {
         &kind,
         row.created_at,
     )
+    .with_seq(row.seq)
 }
 
 fn render_note_row(row: &NoteRow, viewer_user_id: Option<Uuid>) -> Result<String, AppError> {
@@ -767,11 +769,23 @@ fn status_label(s: ThreadStatus) -> &'static str {
     }
 }
 
+/// `GET /threads/{id}?before_seq=&limit=`: a page of a thread's notes.
+#[derive(Deserialize, Default)]
+pub struct NotesPage {
+    /// Only notes older than this one (by `seq`).
+    #[serde(default)]
+    pub before_seq: Option<i64>,
+    /// At most this many notes, up to the cap (500, the default).
+    #[serde(default)]
+    pub limit: Option<i64>,
+}
+
 pub async fn get_thread(
     State(state): State<AppState>,
     OptionalCaller(caller): OptionalCaller,
     headers: HeaderMap,
     Path(thread_id): Path<Uuid>,
+    Query(page): Query<NotesPage>,
 ) -> Result<Response, AppError> {
     let thread = find_thread(&state.pool, thread_id)
         .await?
@@ -823,36 +837,55 @@ pub async fn get_thread(
         .into_response());
     }
 
-    // The newest notes, in reading order (oldest first), so a room past the
-    // cap reloads with its latest messages rather than its first ones.
-    // TODO(air): past MAX_NOTES_PER_THREAD a reloaded room has no way to page
-    // back to its oldest notes. A `seq` cursor here plus a "load older"
-    // control in the web app would reach them, at the cost of a second load
-    // path in the chat; the spec does not ask for one yet.
-    let notes = sqlx::query_as::<_, Note>(
+    // A page of notes in reading order (oldest first): the newest ones, or,
+    // with `before_seq`, the ones just older than that note, so the web app
+    // opens a room on its latest messages and loads earlier ones on request.
+    let limit = page
+        .limit
+        .unwrap_or(MAX_NOTES_PER_THREAD)
+        .clamp(1, MAX_NOTES_PER_THREAD);
+    let mut notes = sqlx::query_as::<_, Note>(
         "SELECT * FROM (
              SELECT * FROM notes
              WHERE thread_id = $1 AND deleted_at IS NULL
+               AND ($2::bigint IS NULL OR seq < $2)
              ORDER BY seq DESC
-             LIMIT $2
+             LIMIT $3
          ) newest
          ORDER BY seq ASC",
     )
     .bind(thread.id)
-    .bind(MAX_NOTES_PER_THREAD)
+    .bind(page.before_seq)
+    .bind(limit + 1)
     .fetch_all(&state.pool)
     .await?;
+    // One extra row says whether anything older is left.
+    let has_more = notes.len() as i64 > limit;
+    if has_more {
+        notes.remove(0);
+    }
+    // How many older notes the first page leaves out, from the thread's
+    // counter rather than a count of its notes.
+    // TODO(air): an older page cannot know how many remain without counting
+    // them, so it says null; the web app subtracts what it loaded from the
+    // first page's number instead.
+    let earlier: Option<i64> = match (has_more, page.before_seq) {
+        (false, _) => Some(0),
+        (true, None) => Some((i64::from(thread.note_count) - notes.len() as i64).max(1)),
+        (true, Some(_)) => None,
+    };
 
     // Who wrote each note, the same way the live stream names them, so a
     // reloaded room shows the same names as a live one.
+    let ids: Vec<Uuid> = notes.iter().map(|n| n.id).collect();
     let names = sqlx::query_as::<_, (Uuid, Option<String>)>(
         "SELECT n.id, COALESCE(u.handle, a.name)
          FROM notes n
          LEFT JOIN users u ON u.id = n.author_user_id
          LEFT JOIN agents a ON a.id = n.author_agent_id
-         WHERE n.thread_id = $1 AND n.deleted_at IS NULL",
+         WHERE n.id = ANY($1)",
     )
-    .bind(thread.id)
+    .bind(&ids)
     .fetch_all(&state.pool)
     .await?;
     let names: std::collections::HashMap<Uuid, Option<String>> = names.into_iter().collect();
@@ -874,7 +907,13 @@ pub async fn get_thread(
         })
         .collect();
 
-    Ok(Json(json!({ "thread": thread, "notes": notes })).into_response())
+    Ok(Json(json!({
+        "thread": thread,
+        "notes": notes,
+        "has_more": has_more,
+        "earlier": earlier,
+    }))
+    .into_response())
 }
 
 // ---------- POST /threads/:id/notes ----------
@@ -1041,7 +1080,7 @@ pub(crate) async fn post_and_answer(
 
     if created {
         let broadcast_row = sqlx::query_as::<_, NoteRow>(
-            "SELECT n.id, n.author_user_id, n.body, n.kind, n.created_at,
+            "SELECT n.id, n.seq, n.author_user_id, n.body, n.kind, n.created_at,
                     u.handle AS author_handle, a.name AS author_agent_name
              FROM notes n
              LEFT JOIN users u ON u.id = n.author_user_id
@@ -1162,7 +1201,7 @@ pub async fn create_note(
 
     if wants_fragment(&headers) {
         let row = sqlx::query_as::<_, NoteRow>(
-            "SELECT n.id, n.author_user_id, n.body, n.kind, n.created_at,
+            "SELECT n.id, n.seq, n.author_user_id, n.body, n.kind, n.created_at,
                     u.handle AS author_handle, a.name AS author_agent_name
              FROM notes n
              LEFT JOIN users u ON u.id = n.author_user_id
@@ -1666,7 +1705,7 @@ pub(crate) async fn insert_bot_note_with_cards(
     .execute(pool)
     .await;
     let row = sqlx::query_as::<_, NoteRow>(
-        "SELECT n.id, n.author_user_id, n.body, n.kind, n.created_at,
+        "SELECT n.id, n.seq, n.author_user_id, n.body, n.kind, n.created_at,
                 u.handle AS author_handle, a.name AS author_agent_name
          FROM notes n
          LEFT JOIN users u ON u.id = n.author_user_id

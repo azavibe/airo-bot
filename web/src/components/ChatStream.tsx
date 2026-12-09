@@ -1,5 +1,5 @@
-import React, { useRef, useEffect, useState } from 'react';
-import { Zap, X, Play, Square } from 'lucide-react';
+import React, { useRef, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { Zap, X, Play, Square, ListChecks } from 'lucide-react';
 import { GUEST_EXAMPLES, GuestActions, OpenAuth } from './GuestWelcome';
 
 import { Thread, Note, Agent, NoteAction, OfficeApp } from '../types';
@@ -10,6 +10,7 @@ import { BotAvatar } from './BotAvatar';
 import { ReplyActions } from './ReplyActions';
 import { RowMenu, RowMenuItem, useContextMenu } from './RowMenu';
 import { useT } from '../i18n';
+import { MIN_STEP_RUN, dayKey, dayLabel, isBotNote, isStep, newestSeq, readLastSeen, writeLastSeen } from '../utils/chat';
 
 /** Answer boxes under a bot's questions: each question gets its own field,
  *  and the answer goes back to that bot as your message. */
@@ -74,11 +75,28 @@ const QuestionBoxes: React.FC<{
   );
 };
 
+/** A message's own box in the column (inside its wrapper, whose spacing
+ *  changes as messages go in above it). */
+const anchorOf = (list: HTMLElement, noteId: string): HTMLElement | null => {
+  const wrapper = list.querySelector<HTMLElement>(`[data-note="${noteId}"]`);
+  return (wrapper?.firstElementChild as HTMLElement | null) ?? wrapper;
+};
+
 interface ChatStreamProps {
   thread: Thread | null;
   /** The office's name, for its group chat (which has no room name of its own). */
   officeName?: string;
   notes: Note[];
+  /** The room `notes` belong to; they lag behind `thread` while a room loads. */
+  notesLoadedFor?: string | null;
+  /** Older messages exist before the first one shown. */
+  hasEarlier?: boolean;
+  /** How many older messages, when known. */
+  earlierCount?: number | null;
+  /** Loads the page of messages before the first one shown. */
+  onLoadEarlier?: () => Promise<void>;
+  /** The signed-in person: their own messages are never "new". */
+  myUserId?: string;
   /** The bots answering in this room, with the AI each one uses. */
   roomBots?: { agent: Agent; model: string }[];
   /** Opens a bot's settings (name, character, AI). */
@@ -122,6 +140,11 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
   thread,
   officeName,
   notes,
+  notesLoadedFor,
+  hasEarlier = false,
+  earlierCount = null,
+  onLoadEarlier,
+  myUserId,
   roomBots = [],
   onOpenBot,
   onAction,
@@ -144,16 +167,127 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
   upgradeUrl,
   onUseOwnKey,
 }) => {
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const [limitDismissed, setLimitDismissed] = useState<string | null>(null);
   // Buttons already pressed in this view, so a task is not sent twice.
   const [pressed, setPressed] = useState<string[]>([]);
   const showLimit = !!creditLimit && limitDismissed !== creditLimit;
   const t = useT();
 
+  // The notes shown are this room's (not the last room's, still loading).
+  const ready = !!thread && (notesLoadedFor === undefined || notesLoadedFor === thread.id);
+  const mine = (n: Note) =>
+    n.id.startsWith('local-') || (n.author_kind === 'human' && (!myUserId || n.author_user_id === myUserId));
+  // What was already seen when the room opened, fixed for this visit, so
+  // the "New" line stays put while messages arrive.
+  const seenAtOpen = useMemo(
+    () => (ready && thread ? { seen: readLastSeen(thread.id), newest: newestSeq(notes) } : null),
+    // Only a newly opened (or newly loaded) room re-reads it.
+    [thread?.id, ready]
+  );
+  const firstUnread =
+    seenAtOpen && seenAtOpen.seen !== null
+      ? notes.findIndex(
+          (n) =>
+            typeof n.seq === 'number' &&
+            n.seq > (seenAtOpen.seen as number) &&
+            (seenAtOpen.newest === null || n.seq <= seenAtOpen.newest) &&
+            !mine(n)
+        )
+      : -1;
+  // The line marks where unread starts, so it needs a read message (or the
+  // room's very first one) above it.
+  const newLineAt = firstUnread > 0 || (firstUnread === 0 && !hasEarlier) ? firstUnread : -1;
+
+  // Scrolling: a room opens at its first unread message or its newest one,
+  // at once; only messages that arrive while it is open scroll smoothly.
+  const openedFor = useRef<string | null>(null);
+  const lastNoteId = useRef<string | null>(null);
+  const atBottom = useRef(true);
+  // When the column last scrolled itself down: a message that lands while
+  // that smooth scroll is still moving follows it too.
+  const autoScrolledAt = useRef(0);
+  // Before older messages go in above: the message at the top and where it was.
+  const prepending = useRef<{
+    anchorId: string | null;
+    offset: number;
+    height: number;
+    top: number;
+    firstId: string | undefined;
+  } | null>(null);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [openSteps, setOpenSteps] = useState<string[]>([]);
+
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (!el || !ready || !thread) return;
+    const last = notes[notes.length - 1];
+    if (openedFor.current !== thread.id) {
+      openedFor.current = thread.id;
+      lastNoteId.current = last?.id ?? null;
+      prepending.current = null;
+      setOpenSteps([]);
+      const target = newLineAt >= 0 ? notes[newLineAt] : firstUnread >= 0 ? notes[firstUnread] : null;
+      const node = target ? el.querySelector<HTMLElement>(`[data-note="${target.id}"]`) : null;
+      if (node) {
+        el.scrollTop += node.getBoundingClientRect().top - el.getBoundingClientRect().top - 56;
+      } else {
+        el.scrollTop = el.scrollHeight;
+      }
+      atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+      return;
+    }
+    const prepend = prepending.current;
+    if (prepend && notes[0]?.id !== prepend.firstId) {
+      // Older messages went in above: keep the one in view where it was.
+      prepending.current = null;
+      const anchor = prepend.anchorId ? anchorOf(el, prepend.anchorId) : null;
+      if (anchor) el.scrollTop += anchor.getBoundingClientRect().top - el.getBoundingClientRect().top - prepend.offset;
+      // It folded into a group of steps: keep the distance from the bottom.
+      else el.scrollTop = prepend.top + (el.scrollHeight - prepend.height);
+      return;
+    }
+    if (last && last.id !== lastNoteId.current) {
+      lastNoteId.current = last.id;
+      if (atBottom.current || mine(last) || Date.now() - autoScrolledAt.current < 1000) {
+        autoScrolledAt.current = Date.now();
+        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      }
+    }
+  }, [notes, ready, thread?.id]);
+
+  // Everything shown counts as seen on this device.
   useEffect(() => {
-    scrollRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [notes]);
+    if (!ready || !thread) return;
+    const newest = newestSeq(notes);
+    if (newest !== null) writeLastSeen(thread.id, newest);
+  }, [notes, ready, thread]);
+
+  const loadEarlier = async () => {
+    const el = listRef.current;
+    if (!onLoadEarlier || loadingEarlier) return;
+    // The first message at least partly in view anchors the scroll position.
+    const top = el?.getBoundingClientRect().top ?? 0;
+    const inView = el
+      ? Array.from(el.querySelectorAll<HTMLElement>('[data-note]')).find((n) => n.getBoundingClientRect().bottom > top)
+      : undefined;
+    const anchorId = inView?.dataset.note ?? null;
+    const anchor = el && anchorId ? anchorOf(el, anchorId) : null;
+    if (el)
+      prepending.current = {
+        anchorId,
+        offset: anchor ? anchor.getBoundingClientRect().top - top : 0,
+        height: el.scrollHeight,
+        top: el.scrollTop,
+        firstId: notes[0]?.id,
+      };
+    setLoadingEarlier(true);
+    try {
+      await onLoadEarlier();
+    } finally {
+      setLoadingEarlier(false);
+    }
+  };
 
   const isGroup = thread?.kind === 'office';
   // A bot's own room is named after the bot; a shared room keeps its name.
@@ -191,6 +325,202 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
       <RowMenu label={t('Message options')} items={noteItems(note)} />
     </span>
   );
+
+  // Scroll position: near the bottom, live messages follow along.
+  const onListScroll = () => {
+    const el = listRef.current;
+    if (el) atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+  };
+
+  // The column's items: single messages, and runs of a bot's short steps
+  // folded into one line. A run never crosses a day or the "New" line.
+  type Item = { kind: 'note'; note: Note; i: number } | { kind: 'steps'; notes: Note[] };
+  const items: Item[] = [];
+  for (let i = 0; i < notes.length; ) {
+    const note = notes[i];
+    let j = i;
+    if (isStep(note)) {
+      j = i + 1;
+      while (
+        j < notes.length &&
+        isStep(notes[j]) &&
+        notes[j].author_name === note.author_name &&
+        dayKey(notes[j].created_at) === dayKey(note.created_at) &&
+        j !== newLineAt
+      )
+        j++;
+    }
+    if (j - i >= MIN_STEP_RUN) {
+      items.push({ kind: 'steps', notes: notes.slice(i, j) });
+      i = j;
+    } else {
+      items.push({ kind: 'note', note, i });
+      i++;
+    }
+  }
+
+  const timeOf = (note: Note) => new Date(note.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  // "Ada did 6 things · found the client, priced 3 visits, … · Show"
+  const renderSteps = (steps: Note[], gap: string) => {
+    const key = steps[0].id;
+    const open = openSteps.includes(key);
+    const summary = steps
+      .slice(0, 3)
+      .map((n) => {
+        const text = n.body.trim().replace(/[.!…]+$/, '');
+        return /^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text;
+      })
+      .join(', ');
+    return (
+      <div className={gap}>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpenSteps((o) => (open ? o.filter((x) => x !== key) : [...o, key]))}
+          className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] bg-white/[0.04] hover:bg-white/[0.07] text-left text-[12.5px] text-neutral-300 transition-colors"
+        >
+          <ListChecks className="w-3.5 h-3.5 text-neutral-500 flex-shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">
+            <span className="font-medium text-neutral-100">
+              {t('{bot} did {n} things', { bot: steps[0].author_name || 'Bot', n: steps.length })}
+            </span>
+            <span className="text-neutral-400"> · {summary}</span>
+          </span>
+          <span className="text-[11.5px] text-neutral-400 flex-shrink-0">{open ? t('Hide') : t('Show')}</span>
+        </button>
+        {open && (
+          <ul className="mt-2 ml-3 pl-3 border-l border-white/10 space-y-1">
+            {steps.map((n) => (
+              <li key={n.id} className="text-[12.5px] text-neutral-300 select-text" onContextMenu={(e) => onNoteContext(e, n)}>
+                <span className="text-[10.5px] text-neutral-500 tabular-nums mr-2">{timeOf(n)}</span>
+                {n.body.trim()}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  };
+
+  const renderNote = (note: Note, i: number, sameSpeaker: boolean, gap: string) => {
+    const isBot = note.author_kind === 'agent' || !note.author_user_id;
+    const time = new Date(note.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const name = note.author_name || 'Bot';
+
+    if (!isBot) {
+      return (
+        <div
+          key={note.id}
+          className={`flex flex-col items-end ${gap}`}
+          onContextMenu={(e) => onNoteContext(e, note)}
+        >
+          <div className="group relative max-w-[80%]">
+            {noteMenu(note, 'right')}
+            <div className="px-3.5 py-2 text-[14px] leading-relaxed select-text glass-bubble-user text-white">
+              <Markdown text={note.body} />
+            </div>
+          </div>
+          <span className="text-[10px] text-neutral-500 mt-1 pr-1">{time}</span>
+        </div>
+      );
+    }
+
+    return (
+      <div key={note.id} className={`group relative ${gap}`} onContextMenu={(e) => onNoteContext(e, note)}>
+        {!sameSpeaker && (
+          <div className="flex items-center gap-2 text-[12px] mb-1">
+            <span className="font-semibold text-neutral-100">{name}</span>
+            <span className="text-[10px] text-neutral-500">{time}</span>
+          </div>
+        )}
+        {(() => {
+          const { questions, rest } = questionsIn(note.body);
+          const bot = roomBots.find(
+            (b) => b.agent.id === note.author_agent_id || b.agent.name === note.author_name
+          )?.agent;
+          // Only recent questions get answer boxes; old ones are history.
+          const recent = i >= notes.length - 12;
+          return (
+            <>
+              <Markdown text={rest} className="text-[14px] leading-relaxed text-neutral-200 select-text" />
+              {questions.length > 0 && recent && onSend && (
+                <QuestionBoxes
+                  questions={questions}
+                  showText={rest !== note.body}
+                  botName={name}
+                  onAnswer={(q, a) =>
+                    onSend(`${bot?.handle && isGroup ? `@${bot.handle} ` : ''}${q}
+${a}`)
+                  }
+                />
+              )}
+            </>
+          );
+        })()}
+        {note.cards?.map((card, n) =>
+          card?.type === 'app_record_card' && card.record_id ? (
+            <AppRecordCard
+              key={`${note.id}:card:${n}`}
+              card={card}
+              app={apps?.find((a) => a.slug === card.app_slug)}
+              onOpen={onOpenRecord}
+            />
+          ) : null
+        )}
+        {note.actions && note.actions.length > 0 && onAction && (
+          <div className="flex flex-wrap gap-1.5 mt-2">
+            {note.actions.map((action, n) => {
+              const key = `${note.id}:${n}`;
+              const done = pressed.includes(key);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  disabled={done}
+                  title={action.message}
+                  onClick={() => {
+                    if (action.kind === 'send' || action.kind === 'forget') setPressed((p) => [...p, key]);
+                    onAction(action);
+                  }}
+                  className="h-7 px-3 rounded-full border border-white/15 text-[12px] text-neutral-200 hover:text-white hover:border-white/30 hover:bg-white/[0.05] transition-colors disabled:opacity-40 disabled:cursor-default"
+                >
+                  {done
+                    ? action.kind === 'forget'
+                      ? t('Forgotten')
+                      : t('Sent')
+                    : action.kind === 'allow_private'
+                    ? t('Use the owner’s Gmail and Calendar here')
+                    : action.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {/* Under the end of a reply (a bot's run of messages is one
+            reply): copy, read aloud, and a menu with feedback. */}
+        {(() => {
+          const next = notes[i + 1];
+          const runContinues =
+            !!next && (next.author_kind === 'agent' || !next.author_user_id) && next.author_name === note.author_name;
+          return runContinues ? null : (
+            <ReplyActions
+              noteId={note.id}
+              text={note.body}
+              botName={name}
+              onDelete={onDeleteNote ? () => onDeleteNote(note) : undefined}
+              // The newest reply always shows them; older ones on hover.
+              className={
+                i === notes.length - 1
+                  ? ''
+                  : '[@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity'
+              }
+            />
+          );
+        })()}
+      </div>
+    );
+  };
 
   const emptyState = isGuest ? (
     <div className="w-full max-w-md flex flex-col items-center gap-4">
@@ -398,138 +728,78 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
       {/* Message stream: one centred column, like a chat assistant. Your
           messages are right-aligned bubbles; a bot's words are plain text
           under its name, using the whole column. */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
+      <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto [overflow-anchor:none]" onScroll={onListScroll}>
         <div className="max-w-3xl mx-auto px-5 py-5 min-h-full flex flex-col">
           {notes.length === 0 || isGuest || !thread ? (
             <div className="flex-1 flex flex-col items-center justify-center text-center p-6 text-neutral-500">
               {emptyState}
             </div>
-          ) : (
-            notes.map((note, i) => {
-              const isBot = note.author_kind === 'agent' || !note.author_user_id;
-              const time = new Date(note.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-              const name = note.author_name || 'Bot';
-              const prev = notes[i - 1];
-              const prevIsBot = prev ? prev.author_kind === 'agent' || !prev.author_user_id : false;
-              // A run of messages from the same bot shows its name once.
-              const sameSpeaker = isBot && prevIsBot && prev.author_name === note.author_name;
-              const gap = i === 0 ? '' : sameSpeaker ? 'mt-1.5' : 'mt-6';
-
-              if (!isBot) {
-                return (
-                  <div
-                    key={note.id}
-                    className={`flex flex-col items-end ${gap}`}
-                    onContextMenu={(e) => onNoteContext(e, note)}
+          ) : !ready ? null : (
+            <>
+              {hasEarlier && onLoadEarlier && (
+                <div className="flex justify-center mb-4">
+                  <button
+                    type="button"
+                    onClick={() => void loadEarlier()}
+                    disabled={loadingEarlier}
+                    className="h-7 px-3 rounded-full border border-white/10 bg-white/[0.04] text-[12px] text-neutral-300 hover:text-white hover:border-white/20 transition-colors disabled:opacity-50"
                   >
-                    <div className="group relative max-w-[80%]">
-                      {noteMenu(note, 'right')}
-                      <div className="px-3.5 py-2 text-[14px] leading-relaxed select-text glass-bubble-user text-white">
-                        <Markdown text={note.body} />
-                      </div>
-                    </div>
-                    <span className="text-[10px] text-neutral-500 mt-1 pr-1">{time}</span>
-                  </div>
-                );
-              }
-
-              return (
-                <div key={note.id} className={`group relative ${gap}`} onContextMenu={(e) => onNoteContext(e, note)}>
-                  {!sameSpeaker && (
-                    <div className="flex items-center gap-2 text-[12px] mb-1">
-                      <span className="font-semibold text-neutral-100">{name}</span>
-                      <span className="text-[10px] text-neutral-500">{time}</span>
-                    </div>
-                  )}
-                  {(() => {
-                    const { questions, rest } = questionsIn(note.body);
-                    const bot = roomBots.find(
-                      (b) => b.agent.id === note.author_agent_id || b.agent.name === note.author_name
-                    )?.agent;
-                    // Only recent questions get answer boxes; old ones are history.
-                    const recent = i >= notes.length - 12;
-                    return (
-                      <>
-                        <Markdown text={rest} className="text-[14px] leading-relaxed text-neutral-200 select-text" />
-                        {questions.length > 0 && recent && onSend && (
-                          <QuestionBoxes
-                            questions={questions}
-                            showText={rest !== note.body}
-                            botName={name}
-                            onAnswer={(q, a) =>
-                              onSend(`${bot?.handle && isGroup ? `@${bot.handle} ` : ''}${q}
-${a}`)
-                            }
-                          />
-                        )}
-                      </>
-                    );
-                  })()}
-                  {note.cards?.map((card, n) =>
-                    card?.type === 'app_record_card' && card.record_id ? (
-                      <AppRecordCard
-                        key={`${note.id}:card:${n}`}
-                        card={card}
-                        app={apps?.find((a) => a.slug === card.app_slug)}
-                        onOpen={onOpenRecord}
-                      />
-                    ) : null
-                  )}
-                  {note.actions && note.actions.length > 0 && onAction && (
-                    <div className="flex flex-wrap gap-1.5 mt-2">
-                      {note.actions.map((action, n) => {
-                        const key = `${note.id}:${n}`;
-                        const done = pressed.includes(key);
-                        return (
-                          <button
-                            key={key}
-                            type="button"
-                            disabled={done}
-                            title={action.message}
-                            onClick={() => {
-                              if (action.kind === 'send' || action.kind === 'forget') setPressed((p) => [...p, key]);
-                              onAction(action);
-                            }}
-                            className="h-7 px-3 rounded-full border border-white/15 text-[12px] text-neutral-200 hover:text-white hover:border-white/30 hover:bg-white/[0.05] transition-colors disabled:opacity-40 disabled:cursor-default"
-                          >
-                            {done
-                              ? action.kind === 'forget'
-                                ? t('Forgotten')
-                                : t('Sent')
-                              : action.kind === 'allow_private'
-                              ? t('Use the owner’s Gmail and Calendar here')
-                              : action.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                  {/* Under the end of a reply (a bot's run of messages is one
-                      reply): copy, read aloud, and a menu with feedback. */}
-                  {(() => {
-                    const next = notes[i + 1];
-                    const runContinues =
-                      !!next && (next.author_kind === 'agent' || !next.author_user_id) && next.author_name === note.author_name;
-                    return runContinues ? null : (
-                      <ReplyActions
-                        noteId={note.id}
-                        text={note.body}
-                        botName={name}
-                        onDelete={onDeleteNote ? () => onDeleteNote(note) : undefined}
-                        // The newest reply always shows them; older ones on hover.
-                        className={
-                          i === notes.length - 1
-                            ? ''
-                            : '[@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity'
-                        }
-                      />
-                    );
-                  })()}
+                    {loadingEarlier
+                      ? t('Loading…')
+                      : earlierCount === 1
+                      ? t('1 earlier message · Load earlier')
+                      : earlierCount
+                      ? t('{n} earlier messages · Load earlier', { n: earlierCount })
+                      : t('Load earlier')}
+                  </button>
                 </div>
-              );
-            })
+              )}
+              {items.map((item, k) => {
+                const first = item.kind === 'steps' ? item.notes[0] : item.note;
+                const prevItem = items[k - 1];
+                const prevLast = prevItem ? (prevItem.kind === 'steps' ? prevItem.notes[prevItem.notes.length - 1] : prevItem.note) : null;
+                const newDay = !prevLast || dayKey(prevLast.created_at) !== dayKey(first.created_at);
+                const newLine = newLineAt >= 0 && notes[newLineAt]?.id === first.id;
+                const divided = newDay || newLine;
+                // A run of messages from the same bot shows its name once.
+                const sameSpeaker =
+                  !divided &&
+                  prevItem?.kind === 'note' &&
+                  isBotNote(first) &&
+                  isBotNote(prevItem.note) &&
+                  prevItem.note.author_name === first.author_name;
+                const sameBot = !divided && !!prevLast && isBotNote(prevLast) && prevLast.author_name === first.author_name;
+                const gap = k === 0 || divided ? '' : sameSpeaker || (item.kind === 'steps' && sameBot) ? 'mt-1.5' : 'mt-6';
+                return (
+                  <React.Fragment key={item.kind === 'steps' ? `steps:${first.id}` : first.id}>
+                    {newDay && (
+                      <div role="separator" className={`flex items-center gap-3 text-[11px] text-neutral-500 ${k === 0 ? 'mb-4' : 'my-5'}`}>
+                        <span className="flex-1 h-px bg-white/[0.08]" />
+                        <span>{dayLabel(first.created_at, t('Today'), t('Yesterday'))}</span>
+                        <span className="flex-1 h-px bg-white/[0.08]" />
+                      </div>
+                    )}
+                    {newLine && (
+                      <div
+                        role="separator"
+                        aria-label={t('New messages')}
+                        className={`flex items-center gap-3 text-[11px] font-semibold text-amber-300 ${newDay ? 'mb-4' : 'my-5'}`}
+                      >
+                        <span className="flex-1 h-px bg-amber-400/50" />
+                        <span>{t('New')}</span>
+                        <span className="flex-1 h-px bg-amber-400/50" />
+                      </div>
+                    )}
+                    <div data-note={first.id}>
+                      {item.kind === 'steps'
+                        ? renderSteps(item.notes, gap)
+                        : renderNote(item.note, item.i, sameSpeaker, gap)}
+                    </div>
+                  </React.Fragment>
+                );
+              })}
+            </>
           )}
-          <div ref={scrollRef} />
         </div>
       </div>
 

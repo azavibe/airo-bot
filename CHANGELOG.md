@@ -82,6 +82,9 @@ app and the desktop app share one version number. A release is tagged
   says so.
 
 ### Fixed
+- A room's older messages can be reached again: the chat loads the newest
+  50 and **Load earlier** brings 50 more each time, keeping your place,
+  instead of stopping at the newest 500.
 - An office made before signing in to an account you already had could be
   seen but not stopped, renamed or deleted ("forbidden"): it stayed in the
   guest's name. It is now yours to run like your own offices.
@@ -121,6 +124,13 @@ app and the desktop app share one version number. A release is tagged
   and saving again replaces it.
 
 ### Changed
+- **The chat opens where you left off.** A room opens at once on its first
+  new message (under a "New" line) or on its newest one, instead of
+  scrolling through the whole history; only messages that arrive while you
+  read scroll smoothly. Messages are split by day (Today, Yesterday, then the
+  date), and a run of three or more short steps from one bot folds into one
+  line ("Ada did 6 things · …") that opens with Show.
+- Bot rooms under each office in the sidebar are sorted A–Z.
 - Emails look like Airobot: the sign-in email, notifications, invitations
   and document notices come with the logo, a clear button and a plain-text
   version, and the sign-in email is titled "Sign in to Airobot".

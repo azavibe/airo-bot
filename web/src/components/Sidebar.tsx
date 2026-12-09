@@ -14,7 +14,7 @@ import { Agent, EditOfficeTab, Office, Thread, UserProfile } from '../types';
 import type { Tab } from '../App';
 import { RowMenu, RowMenuItem, useContextMenu } from './RowMenu';
 import { BotAvatar } from './BotAvatar';
-import { roomName } from '../utils/format';
+import { byName, roomName } from '../utils/format';
 import { useT } from '../i18n';
 
 interface SidebarProps {
@@ -321,7 +321,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             offices.map((office) => {
               const all = roomsOf(office, threads, offices);
               const chat = all.find((t) => t.kind === 'office');
-              const rooms = all.filter((t) => t.kind !== 'office' && !t.archived_at);
+              // Bot rooms A–Z by the name shown.
+              const rooms = all
+                .filter((t) => t.kind !== 'office' && !t.archived_at)
+                .sort((a, b) => byName(roomLabel(a, agents), roomLabel(b, agents)));
               const chatActive = !!chat && chat.id === activeThreadId && activeTab === 'chat';
               return (
                 <div key={office.id} className="w-full flex flex-col items-center gap-1 pt-2 mt-1 border-t border-white/[0.06]">
@@ -450,7 +453,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             offices.map((office) => {
               const all = roomsOf(office, threads, offices);
               const chat = all.find((t) => t.kind === 'office');
-              const rooms = all.filter((t) => t.kind !== 'office' && !t.archived_at);
+              // Bot rooms A–Z by the name shown.
+              const rooms = all
+                .filter((t) => t.kind !== 'office' && !t.archived_at)
+                .sort((a, b) => byName(roomLabel(a, agents), roomLabel(b, agents)));
               const archived = all.filter((t) => t.kind !== 'office' && !!t.archived_at);
               const archivedOpen = showArchived.includes(office.id);
               const isCollapsed = collapsed.includes(office.id);
