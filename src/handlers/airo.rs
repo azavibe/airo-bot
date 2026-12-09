@@ -385,14 +385,18 @@ pub async fn list_tasks(
     let status_filter = filter.status.unwrap_or_else(|| "all".to_string());
     let raw_tasks = if status_filter == "all" || status_filter.is_empty() {
         sqlx::query_as::<_, Task>(
-            "SELECT * FROM tasks WHERE workspace_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100",
+            "SELECT * FROM tasks WHERE workspace_id = $1 AND deleted_at IS NULL
+               AND COALESCE(payload->>'kind', '') NOT IN ('chat', 'earlier')
+             ORDER BY created_at DESC LIMIT 100",
         )
         .bind(ws.id)
         .fetch_all(&state.pool)
         .await?
     } else {
         sqlx::query_as::<_, Task>(
-            "SELECT * FROM tasks WHERE workspace_id = $1 AND status = $2 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100",
+            "SELECT * FROM tasks WHERE workspace_id = $1 AND status = $2 AND deleted_at IS NULL
+               AND COALESCE(payload->>'kind', '') NOT IN ('chat', 'earlier')
+             ORDER BY created_at DESC LIMIT 100",
         )
         .bind(ws.id)
         .bind(&status_filter)
@@ -1053,23 +1057,46 @@ pub async fn post_task_result(
                 Caller::Agent(a) => (Some(a.id), None),
                 Caller::User(u) => (None, Some(u.id)),
             };
-            let _ = sqlx::query(
-                "INSERT INTO notes (id, thread_id, author_agent_id, author_user_id, body, kind, created_at, updated_at)
-                 VALUES (gen_random_uuid(), $1, $2, $3, $4, 'status', now(), now())",
-            )
-            .bind(tid)
-            .bind(author_agent)
-            .bind(author_user)
-            .bind(note_body)
-            .execute(&state.pool)
+            // The note goes into this task's session, counted with it.
+            let written: Result<(), sqlx::Error> = async {
+                let mut tx = state.pool.begin().await?;
+                let session = crate::sessions::attach(
+                    &mut tx,
+                    tid,
+                    crate::sessions::Pick::In(task.id),
+                    author_agent,
+                    author_user,
+                    &note_body,
+                )
+                .await?;
+                let (seq, created_at): (i64, chrono::DateTime<Utc>) = sqlx::query_as(
+                    "INSERT INTO notes (thread_id, author_agent_id, author_user_id, body, kind, task_id)
+                     VALUES ($1, $2, $3, $4, 'status', $5)
+                     RETURNING seq, created_at",
+                )
+                .bind(tid)
+                .bind(author_agent)
+                .bind(author_user)
+                .bind(&note_body)
+                .bind(session)
+                .fetch_one(&mut *tx)
+                .await?;
+                sqlx::query(
+                    "UPDATE threads SET note_count = note_count + 1, last_note_at = now(), updated_at = now() WHERE id = $1",
+                )
+                .bind(tid)
+                .execute(&mut *tx)
+                .await?;
+                if let Some(session) = session {
+                    crate::sessions::count_note(&mut tx, session, seq, created_at, author_agent, &note_body)
+                        .await?;
+                }
+                tx.commit().await
+            }
             .await;
-
-            let _ = sqlx::query(
-                "UPDATE threads SET note_count = note_count + 1, last_note_at = now(), updated_at = now() WHERE id = $1",
-            )
-            .bind(tid)
-            .execute(&state.pool)
-            .await;
+            if let Err(error) = written {
+                tracing::warn!(?error, task_id = %task.id, "could not post a task's note");
+            }
         }
     }
 
@@ -1384,6 +1411,7 @@ pub async fn list_approvals(
         "SELECT COUNT(*) FROM tasks t
          WHERE t.workspace_id = $1 AND t.status = 'completed' AND t.deleted_at IS NULL
            AND t.updated_at >= date_trunc('day', now())
+           AND COALESCE(t.payload->>'kind', '') NOT IN ('chat', 'earlier')
            AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.task_id = t.id AND a.deleted_at IS NULL)",
     )
     .bind(ws.id)
@@ -1391,7 +1419,8 @@ pub async fn list_approvals(
     .await?;
     let running_now = sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*) FROM tasks
-         WHERE workspace_id = $1 AND status IN ('assigned', 'running') AND deleted_at IS NULL",
+         WHERE workspace_id = $1 AND status IN ('assigned', 'running') AND deleted_at IS NULL
+           AND COALESCE(payload->>'kind', '') NOT IN ('chat', 'earlier')",
     )
     .bind(ws.id)
     .fetch_one(&state.pool)
@@ -1627,6 +1656,9 @@ pub async fn decide_approval(
         .await;
     }
 
+    // The approval's session in the office chat changes state.
+    crate::sessions::announce_task(&state.pool, &state.note_sender, approval.task_id).await;
+
     let _ = record_audit(
         &state.pool,
         Some(approval.workspace_id),
@@ -1823,12 +1855,21 @@ async fn deliver_chat_reply(
             )
         }
     };
-    crate::handlers::threads::insert_reply_note(
-        &state.pool,
-        &state.note_sender,
-        thread_id,
-        reply_as,
-        &body,
+    // Into the session the person asked in.
+    let session = task
+        .payload
+        .get("session_id")
+        .and_then(|v| v.as_str())
+        .and_then(|v| v.parse::<Uuid>().ok());
+    crate::sessions::within(
+        session,
+        crate::handlers::threads::insert_reply_note(
+            &state.pool,
+            &state.note_sender,
+            thread_id,
+            reply_as,
+            &body,
+        ),
     )
     .await;
 }

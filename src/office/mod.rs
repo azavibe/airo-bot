@@ -268,9 +268,19 @@ pub async fn try_post_office_note(
     let bot = office_bot_agent(&state.pool, owner).await?;
 
     let mut tx = state.pool.begin().await?;
+    // The session of the task being reported on, else as `attach` picks.
+    let session = crate::sessions::attach(
+        &mut tx,
+        thread_id,
+        crate::sessions::Pick::Auto,
+        Some(bot),
+        None,
+        body,
+    )
+    .await?;
     let inserted: Option<(Uuid, i64, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
-        "INSERT INTO notes (thread_id, author_agent_id, body, kind, idempotency_key)
-         VALUES ($1, $2, $3, 'status'::note_kind, $4)
+        "INSERT INTO notes (thread_id, author_agent_id, body, kind, idempotency_key, task_id)
+         VALUES ($1, $2, $3, 'status'::note_kind, $4, $5)
          ON CONFLICT (thread_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
          RETURNING id, seq, created_at",
     )
@@ -278,9 +288,12 @@ pub async fn try_post_office_note(
     .bind(bot)
     .bind(body)
     .bind(idempotency_key)
+    .bind(session)
     .fetch_optional(&mut *tx)
     .await?;
     let Some((note_id, seq, created_at)) = inserted else {
+        // Already posted; a chat session started for it is not kept.
+        tx.rollback().await?;
         return Ok(false);
     };
     sqlx::query(
@@ -290,6 +303,9 @@ pub async fn try_post_office_note(
     .bind(thread_id)
     .execute(&mut *tx)
     .await?;
+    if let Some(session) = session {
+        crate::sessions::count_note(&mut tx, session, seq, created_at, Some(bot), body).await?;
+    }
     tx.commit().await?;
 
     let _ = state.note_sender.send(
@@ -302,7 +318,9 @@ pub async fn try_post_office_note(
             "status",
             created_at,
         )
-        .with_seq(seq),
+        .with_seq(seq)
+        .with_task(session),
     );
+    crate::sessions::announce(&state.note_sender, thread_id, session);
     Ok(true)
 }

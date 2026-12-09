@@ -49,6 +49,7 @@ pub async fn post_in_office_chat(
         NoteKind::Status,
         Some(key),
         true,
+        crate::sessions::Pick::Auto,
     )
     .await
     .map_err(|e| format!("{e:?}"))?;

@@ -151,6 +151,7 @@ pub async fn approval_waiting(pool: &PgPool, approval_id: Uuid) {
 pub async fn bot_needs_owner(
     pool: &PgPool,
     thread_id: Uuid,
+    session: Option<Uuid>,
     note_key: &str,
     bot: &str,
     kind: &'static str,
@@ -197,7 +198,11 @@ pub async fn bot_needs_owner(
             kind,
             title: &title,
             body: text,
-            href: &format!("/chat?room={thread_id}"),
+            // Opens the session it happened in.
+            href: &match session {
+                Some(session) => format!("/chat?room={thread_id}&session={session}"),
+                None => format!("/chat?room={thread_id}"),
+            },
             target_type: "thread",
             target_id: thread_id,
             key: format!("{kind}:{note_key}"),

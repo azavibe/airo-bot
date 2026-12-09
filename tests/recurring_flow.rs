@@ -320,7 +320,9 @@ async fn the_owner_manages_schedules_and_due_ones_run_once(pool: PgPool) {
     assert_eq!(recurring::run_due(&state).await.expect("tick"), 0);
     let (title, outcome): (String, Option<String>) = wait_for(|| async {
         sqlx::query_as(
-            "SELECT title, outcome FROM tasks WHERE assigned_agent_id = $1 AND executor = 'chat'",
+            // The job, once it ended (a chat session is the bot's too).
+            "SELECT title, outcome FROM tasks
+             WHERE assigned_agent_id = $1 AND payload->>'kind' = 'chat_job' AND outcome IS NOT NULL",
         )
         .bind(bot)
         .fetch_optional(&pool)

@@ -552,6 +552,7 @@ pub async fn weekly_report(pool: &PgPool, office: Uuid) -> Result<String, sqlx::
     let jobs: Vec<(Option<String>, i64)> = sqlx::query_as(
         "SELECT outcome, COUNT(*) FROM tasks
          WHERE workspace_id = $1 AND deleted_at IS NULL AND executor IN ('chat', 'server')
+           AND COALESCE(payload->>'kind', '') NOT IN ('chat', 'earlier')
            AND created_at > now() - interval '7 days'
          GROUP BY outcome",
     )

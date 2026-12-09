@@ -214,7 +214,10 @@ async fn finish_with_outcome(state: &AppState, task: &ClaimedTaskRow, output: &s
     let label = match &outcome {
         Some((o, note)) => {
             if let Err(e) = sqlx::query(
-                "UPDATE tasks SET outcome = $2, outcome_note = $3, updated_at = now() WHERE id = $1",
+                "UPDATE tasks SET outcome = $2, outcome_note = $3,
+                        needs_reply = needs_reply OR $2 IN ('needs_ok', 'blocked'),
+                        updated_at = now()
+                 WHERE id = $1",
             )
             .bind(task.id)
             .bind(o.as_str())
@@ -238,7 +241,8 @@ async fn finish_with_outcome(state: &AppState, task: &ClaimedTaskRow, output: &s
 
 async fn note(state: &AppState, task: &ClaimedTaskRow, body: &str) {
     if let Some(thread_id) = task.thread_id {
-        post_office_note(state, thread_id, body).await;
+        // Into the task's own session.
+        crate::sessions::within(Some(task.id), post_office_note(state, thread_id, body)).await;
     }
 }
 

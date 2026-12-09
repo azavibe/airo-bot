@@ -593,7 +593,7 @@ async fn handle_button(
 /// A bot's message in an office group chat goes to that office's linked
 /// Telegram chat. People's messages don't (they wrote them).
 pub async fn relay_note(state: &AppState, event: &NoteEvent) {
-    if event.note["author_kind"].as_str() != Some("agent") {
+    if !event.is_note() || event.note["author_kind"].as_str() != Some("agent") {
         return;
     }
     let bot: Option<BotRow> = sqlx::query_as::<_, BotRow>(&format!(
