@@ -17,8 +17,17 @@ import { applyAccountLanguage, translate, useT } from './i18n';
 import type { OfficeEdit } from './components/EditOfficeDialog';
 import { roomsOf, roomLabel } from './components/Sidebar';
 import type { OfficeSetup } from './components/OnboardModal';
-import { botModelLabel, roomName } from './utils/format';
-import { NOTES_PAGE, oldestSeq } from './utils/chat';
+import { botModelLabel, byName, roomName } from './utils/format';
+import { NOTES_PAGE, newestSeq, oldestSeq } from './utils/chat';
+import {
+  fetchAway,
+  fetchSessionNotes,
+  fetchSessions,
+  markAwaySeen,
+  markSessionRead,
+  mergeFirstPage,
+} from './utils/sessions';
+import { SessionList } from './components/SessionList';
 import { Bell, X, Check } from 'lucide-react';
 import { startUpdateChecks } from './state/updates';
 import { keepGuestDraft, takeGuestDraft } from './utils/guestDraft';
@@ -43,6 +52,10 @@ import {
   Office,
   NoteAction,
   EditOfficeTab,
+  AwaySummary,
+  SessionCounts,
+  SessionRow,
+  SessionShow,
 } from './types';
 
 // Screens and dialogs that aren't on the first page load on first use.
@@ -91,6 +104,13 @@ const tabFromPath = (path: string): Tab => {
 };
 
 const roomFromUrl = (): string | null => new URLSearchParams(window.location.search).get('room');
+// A notification about one session: /chat?room=<id>&session=<id>.
+const sessionFromUrl = (): { room: string; id: string } | null => {
+  const params = new URLSearchParams(window.location.search);
+  const room = params.get('room');
+  const id = params.get('session');
+  return room && id ? { room, id } : null;
+};
 
 const appSlugFromPath = (path: string): string | null => {
   const match = path.match(/^\/apps\/([^/]+)/);
@@ -242,12 +262,29 @@ export const App: React.FC = () => {
   // A notification opens its chat: /chat?room=<id> (src/notify.rs).
   const [activeThreadId, setActiveThreadId] = useState<string | null>(roomFromUrl);
   const [notes, setNotes] = useState<Note[]>([]);
-  // Which room `notes` belongs to, and whether older messages are left to load.
-  const [notesPage, setNotesPage] = useState<{ threadId: string | null; hasMore: boolean; earlier: number | null }>({
-    threadId: null,
+  // What `notes` belongs to (the open session, or the room for guests), and
+  // whether older messages are left to load.
+  const [notesPage, setNotesPage] = useState<{ key: string | null; hasMore: boolean; earlier: number | null }>({
+    key: null,
     hasMore: false,
     earlier: null,
   });
+  // The office chat lists its sessions; one is open in the same panel. A
+  // session belongs to one room, so changing rooms goes back to its list.
+  const [openSessionRef, setOpenSessionRef] = useState<{ room: string; id: string } | null>(sessionFromUrl);
+  const [openSessionRow, setOpenSessionRow] = useState<SessionRow | null>(null);
+  // How far the person had read the open session when it opened.
+  const [sessionSeen, setSessionSeen] = useState<number | null>(null);
+  const [sessionList, setSessionList] = useState<{
+    room: string | null;
+    show: SessionShow;
+    bot: string | null;
+    rows: SessionRow[];
+    counts: SessionCounts | null;
+    cursor: string | null;
+    loading: boolean;
+  }>({ room: null, show: 'open', bot: null, rows: [], counts: null, cursor: null, loading: false });
+  const [away, setAway] = useState<{ room: string; summary: AwaySummary } | null>(null);
   const [apps, setApps] = useState<OfficeApp[]>([]);
   const [activeAppSlug, setActiveAppSlug] = useState<string | null>(() =>
     appSlugFromPath(window.location.pathname)
@@ -272,6 +309,7 @@ export const App: React.FC = () => {
       const room = roomFromUrl();
       if (room) {
         setActiveThreadId(room);
+        setOpenSessionRef(sessionFromUrl());
         window.history.replaceState(null, '', nextPath);
       }
       setActiveTab(tabFromPath(nextPath));
@@ -309,6 +347,14 @@ export const App: React.FC = () => {
 
   // Not signed in at all (a visitor): pages show examples, Airo answers.
   const isGuest = userProfile?.authenticated === false;
+  // Signed-in people see a room as its sessions; guests keep the one stream.
+  const sessionsMode = !isGuest && !!activeThreadId;
+  const activeSessionId =
+    sessionsMode && openSessionRef && openSessionRef.room === activeThreadId ? openSessionRef.id : null;
+  const openSessionIdRef = React.useRef<string | null>(null);
+  openSessionIdRef.current = activeSessionId;
+  const sessionsModeRef = React.useRef(false);
+  sessionsModeRef.current = sessionsMode;
   // A guest account: made the first time a visitor creates something;
   // everything works except AI credits and outside connections, and signing
   // up keeps it all (guest.rs).
@@ -758,93 +804,313 @@ export const App: React.FC = () => {
       .catch(() => setLocalEngine(undefined));
   }, [userProfile?.local_mode, isConnectModalOpen]);
 
-  // Thread notes: load once per thread, then apply each streamed note
-  // directly instead of re-downloading the whole thread on every event.
+  // A session belongs to one room: another room opens on its own list.
+  useEffect(() => {
+    setOpenSessionRef((open) => (open && open.room !== activeThreadId ? null : open));
+  }, [activeThreadId]);
+
+  // What `notes` holds, for answers that arrive after the view changed.
+  const notesKeyRef = React.useRef<string | null>(null);
+  notesKeyRef.current = notesPage.key;
+
+  // The open session's newest messages (or, for guests, the room's); "Load
+  // earlier" fetches the ones before them.
   useEffect(() => {
     if (!activeThreadId) return;
     let cancelled = false;
-
-    // The newest page; "Load earlier" fetches the ones before it.
-    const loadThreadNotes = () => {
-      fetch(`/threads/${activeThreadId}?limit=${NOTES_PAGE}`, { headers: { Accept: 'application/json' } })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data) => {
-          if (!cancelled && data?.notes) {
-            setNotes(data.notes);
-            setNotesPage({
-              threadId: activeThreadId,
-              hasMore: !!data.has_more,
-              earlier: typeof data.earlier === 'number' ? data.earlier : null,
-            });
-          }
+    if (sessionsMode) {
+      if (!activeSessionId) return;
+      const id = activeSessionId;
+      fetchSessionNotes(id, { limit: NOTES_PAGE })
+        .then((page) => {
+          if (cancelled) return;
+          // Messages streamed in while this page loaded stay.
+          setNotes((prev) => {
+            const have = new Set(page.notes.map((n) => n.id));
+            const after = newestSeq(page.notes) ?? -1;
+            const live = prev.filter(
+              (n) => n.task_id === id && !have.has(n.id) && typeof n.seq === 'number' && n.seq > after
+            );
+            return [...page.notes, ...live];
+          });
+          setNotesPage({ key: id, hasMore: page.has_more, earlier: page.earlier });
+          setSessionSeen(page.last_read_seq);
+          setOpenSessionRow(page.session);
         })
-        .catch(() => {});
-    };
-
-    loadThreadNotes();
-
-    const eventSource = new EventSource(`/threads/${activeThreadId}/events`);
-    eventSource.addEventListener('note', (event) => {
-      try {
-        const incoming = JSON.parse((event as MessageEvent).data) as Note;
-        if (incoming.thread_id !== activeThreadId) return;
-        // Read a bot's reply aloud when the person asked for that.
-        const v = voiceRef.current;
-        if (v.speakReplies && v.tts !== 'off' && incoming.author_kind !== 'human') {
-          // One voice at a time; the bar above the message box says who.
-          speak(incoming.body, v, { who: incoming.author_name || 'A bot', where: speakWhereRef.current }).catch((err) =>
-            showError(err instanceof Error ? err.message : 'Could not read the reply aloud.')
-          );
-        }
-        setNotes((prev) => {
-          // Replace an optimistic local copy of our own message, skip duplicates.
-          if (prev.some((n) => n.id === incoming.id)) return prev;
-          const withoutEcho = prev.filter(
-            (n) => !(n.id.startsWith('local-') && n.body === incoming.body && n.author_kind === incoming.author_kind)
-          );
-          return [...withoutEcho, incoming];
+        .catch(() => {
+          if (cancelled) return;
+          setOpenSessionRef(null);
+          showError(translate('Could not open that session. Please try again.'));
         });
+      return () => {
+        cancelled = true;
+      };
+    }
+    fetch(`/threads/${activeThreadId}?limit=${NOTES_PAGE}`, { headers: { Accept: 'application/json' } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.notes) {
+          setNotes(data.notes);
+          setNotesPage({
+            key: activeThreadId,
+            hasMore: !!data.has_more,
+            earlier: typeof data.earlier === 'number' ? data.earlier : null,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeThreadId, activeSessionId, sessionsMode]);
+
+  // The room's sessions for the filter chosen. Its first page is read again
+  // when the server says a session changed (debounced).
+  const listShow = sessionList.show;
+  const listBot = sessionList.room === activeThreadId ? sessionList.bot : null;
+  const listRef = React.useRef(sessionList);
+  listRef.current = sessionList;
+  const refreshSessions = useCallback(async (room: string, show: SessionShow, bot: string | null) => {
+    const page = await fetchSessions(room, show, bot);
+    const open = openSessionIdRef.current;
+    // The open session is being read: it has nothing unread.
+    const fresh = page.sessions.map((r) => (r.id === open ? { ...r, unread: 0 } : r));
+    setSessionList((l) => {
+      if (l.room !== room || l.show !== show || l.bot !== bot) return l;
+      const rows = mergeFirstPage(l.rows, fresh, !page.next_cursor);
+      const cursor = !page.next_cursor ? null : rows.length > fresh.length ? l.cursor : page.next_cursor;
+      return { ...l, rows, counts: page.counts, cursor, loading: false };
+    });
+  }, []);
+  useEffect(() => {
+    if (!sessionsMode || !activeThreadId) return;
+    const room = activeThreadId;
+    let cancelled = false;
+    setSessionList((l) =>
+      l.room === room
+        ? { ...l, show: listShow, bot: listBot, loading: true }
+        : { room, show: listShow, bot: listBot, rows: [], counts: null, cursor: null, loading: true }
+    );
+    fetchSessions(room, listShow, listBot)
+      .then((page) => {
+        if (cancelled) return;
+        const open = openSessionIdRef.current;
+        setSessionList({
+          room,
+          show: listShow,
+          bot: listBot,
+          rows: page.sessions.map((r) => (r.id === open ? { ...r, unread: 0 } : r)),
+          counts: page.counts,
+          cursor: page.next_cursor,
+          loading: false,
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSessionList((l) => (l.room === room ? { ...l, loading: false } : l));
+        showError(translate('Could not load the sessions. Please try again.'));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionsMode, activeThreadId, listShow, listBot]);
+
+  // "Show older sessions": the next page after the oldest row shown.
+  const showOlderSessions = async () => {
+    const l = sessionList;
+    if (!l.room || !l.cursor) return;
+    try {
+      const page = await fetchSessions(l.room, l.show, l.bot, l.cursor);
+      setSessionList((cur) => {
+        if (cur.room !== l.room || cur.show !== l.show || cur.bot !== l.bot || cur.cursor !== l.cursor) return cur;
+        const have = new Set(cur.rows.map((r) => r.id));
+        return {
+          ...cur,
+          rows: [...cur.rows, ...page.sessions.filter((r) => !have.has(r.id))],
+          counts: page.counts,
+          cursor: page.next_cursor,
+        };
+      });
+    } catch {
+      showError(tr('Could not load older sessions. Please try again.'));
+    }
+  };
+
+  // What happened in this room since the person's last visit.
+  useEffect(() => {
+    if (!sessionsMode || !activeThreadId) return;
+    const room = activeThreadId;
+    let cancelled = false;
+    fetchAway(room).then((summary) => {
+      if (!cancelled) setAway(summary ? { room, summary } : null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionsMode, activeThreadId]);
+
+  // Changed sessions, gathered for a moment so a burst of messages reads
+  // the list once.
+  const sessionRefresh = React.useRef<{ timer: number | null; ids: Set<string> }>({ timer: null, ids: new Set() });
+  const scheduleSessionRefresh = useCallback(
+    (room: string, id: string | null) => {
+      const pending = sessionRefresh.current;
+      if (id) pending.ids.add(id);
+      if (pending.timer !== null) return;
+      pending.timer = window.setTimeout(() => {
+        const ids = pending.ids;
+        pending.ids = new Set();
+        pending.timer = null;
+        const l = listRef.current;
+        if (l.room === room) refreshSessions(room, l.show, l.bot).catch(() => undefined);
+        const open = openSessionIdRef.current;
+        if (open && ids.has(open)) {
+          fetchSessionNotes(open, { limit: 1 })
+            .then((page) => setOpenSessionRow((row) => (row && row.id === open ? page.session : row)))
+            .catch(() => undefined);
+        }
+      }, 600);
+    },
+    [refreshSessions]
+  );
+
+  // The room's live stream: each new message is applied directly instead
+  // of re-downloading, and a changed session refreshes the list.
+  useEffect(() => {
+    if (!activeThreadId) return;
+    const room = activeThreadId;
+    const eventSource = new EventSource(`/threads/${room}/events`);
+    eventSource.addEventListener('note', (event) => {
+      let incoming: Note;
+      try {
+        incoming = JSON.parse((event as MessageEvent).data) as Note;
       } catch {
-        loadThreadNotes();
+        return;
       }
+      if (incoming.thread_id !== room) return;
+      // With sessions, the open session shows its own messages only.
+      const open = openSessionIdRef.current;
+      const shown = !sessionsModeRef.current || (!!incoming.task_id && incoming.task_id === open);
+      // Read a bot's reply aloud when the person asked for that: in the
+      // session that is open, or any while the list is shown.
+      const v = voiceRef.current;
+      if ((shown || !open) && v.speakReplies && v.tts !== 'off' && incoming.author_kind !== 'human') {
+        // One voice at a time; the bar above the message box says who.
+        speak(incoming.body, v, { who: incoming.author_name || 'A bot', where: speakWhereRef.current }).catch((err) =>
+          showError(err instanceof Error ? err.message : 'Could not read the reply aloud.')
+        );
+      }
+      if (!shown) return;
+      setNotes((prev) => {
+        // Replace an optimistic local copy of our own message, skip duplicates.
+        if (prev.some((n) => n.id === incoming.id)) return prev;
+        const withoutEcho = prev.filter(
+          (n) => !(n.id.startsWith('local-') && n.body === incoming.body && n.author_kind === incoming.author_kind)
+        );
+        return [...withoutEcho, incoming];
+      });
+    });
+    eventSource.addEventListener('session_updated', (event) => {
+      if (!sessionsModeRef.current) return;
+      let id: string | null = null;
+      try {
+        const data = JSON.parse((event as MessageEvent).data);
+        if (data?.thread_id && data.thread_id !== room) return;
+        id = typeof data?.id === 'string' ? data.id : null;
+      } catch {
+        return;
+      }
+      scheduleSessionRefresh(room, id);
     });
 
     return () => {
-      cancelled = true;
       eventSource.close();
+      const pending = sessionRefresh.current;
+      if (pending.timer !== null) window.clearTimeout(pending.timer);
+      pending.timer = null;
+      pending.ids = new Set();
     };
-  }, [activeThreadId]);
+  }, [activeThreadId, scheduleSessionRefresh]);
+
+  // The open session has been read up to `seq`: its row loses its badge at
+  // once, and the server hears about it a moment later (one call per burst).
+  const pendingRead = React.useRef<{ id: string; seq: number } | null>(null);
+  const readTimer = React.useRef<number | null>(null);
+  const sentRead = React.useRef(new Map<string, number>());
+  const flushRead = useCallback(() => {
+    if (readTimer.current !== null) window.clearTimeout(readTimer.current);
+    readTimer.current = null;
+    const read = pendingRead.current;
+    pendingRead.current = null;
+    if (!read || (sentRead.current.get(read.id) ?? -1) >= read.seq) return;
+    sentRead.current.set(read.id, read.seq);
+    void markSessionRead(read.id, read.seq);
+  }, []);
+  const onSessionSeen = useCallback(
+    (seq: number) => {
+      const id = openSessionIdRef.current;
+      if (!id) return;
+      setSessionList((l) =>
+        l.rows.some((r) => r.id === id && r.unread > 0)
+          ? { ...l, rows: l.rows.map((r) => (r.id === id ? { ...r, unread: 0 } : r)) }
+          : l
+      );
+      if (pendingRead.current && pendingRead.current.id !== id) flushRead();
+      pendingRead.current = { id, seq: Math.max(seq, pendingRead.current?.seq ?? 0) };
+      if (readTimer.current === null) readTimer.current = window.setTimeout(flushRead, 800);
+    },
+    [flushRead]
+  );
+  const openSession = (row: SessionRow) => {
+    flushRead();
+    setOpenSessionRow(row);
+    setOpenSessionRef({ room: row.thread_id, id: row.id });
+  };
+  const closeSession = () => {
+    flushRead();
+    setOpenSessionRef(null);
+    setOpenSessionRow(null);
+  };
 
   // "Load earlier": the page of messages just before the oldest one shown.
   const loadEarlierNotes = useCallback(async () => {
-    const threadId = notesPage.threadId;
+    const key = notesPage.key;
     const before = oldestSeq(notes);
-    if (!threadId || before === null || !notesPage.hasMore) return;
+    if (!key || before === null || !notesPage.hasMore) return;
     try {
-      const res = await fetch(`/threads/${threadId}?before_seq=${before}&limit=${NOTES_PAGE}`, {
-        headers: { Accept: 'application/json' },
-      });
-      if (!res.ok) throw new Error('load');
-      const data = await res.json();
-      const older: Note[] = Array.isArray(data?.notes) ? data.notes : [];
+      let older: Note[];
+      let hasMore: boolean;
+      if (sessionsMode) {
+        const page = await fetchSessionNotes(key, { beforeSeq: before, limit: NOTES_PAGE });
+        older = page.notes;
+        hasMore = page.has_more;
+      } else {
+        const res = await fetch(`/threads/${key}?before_seq=${before}&limit=${NOTES_PAGE}`, {
+          headers: { Accept: 'application/json' },
+        });
+        if (!res.ok) throw new Error('load');
+        const data = await res.json();
+        older = Array.isArray(data?.notes) ? data.notes : [];
+        hasMore = !!data?.has_more;
+      }
       setNotes((prev) => {
-        if (prev[0]?.thread_id && prev[0].thread_id !== threadId) return prev;
+        if (notesKeyRef.current !== key) return prev;
         const have = new Set(prev.map((n) => n.id));
         return [...older.filter((n) => !have.has(n.id)), ...prev];
       });
       setNotesPage((p) =>
-        p.threadId !== threadId
+        p.key !== key
           ? p
           : {
-              threadId,
-              hasMore: !!data?.has_more,
-              earlier: data?.has_more ? (p.earlier === null ? null : Math.max(p.earlier - older.length, 0) || null) : 0,
+              key,
+              hasMore,
+              earlier: hasMore ? (p.earlier === null ? null : Math.max(p.earlier - older.length, 0) || null) : 0,
             }
       );
     } catch {
       showError(translate('Could not load earlier messages. Please try again.'));
     }
-  }, [notes, notesPage]);
+  }, [notes, notesPage, sessionsMode]);
 
   // The wallet changes as bots answer on the platform's AI; re-read it so
   // the chat can say when a credit limit is reached.
@@ -977,12 +1243,19 @@ export const App: React.FC = () => {
         : tr('I attached {files}. Please read what I added and tell me what is in it.', { files });
       setPendingFiles([]);
     }
+    // In a session the message goes into it; on the list it starts one.
+    const sessionId = activeSessionId;
+    const startsSession = sessionsMode && !sessionId;
     let res: Response;
     try {
       res = await fetch(`/threads/${activeThreadId}/notes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ body: outgoing, kind: 'status' }),
+        body: JSON.stringify({
+          body: outgoing,
+          kind: 'status',
+          ...(sessionId ? { task_id: sessionId } : startsSession ? { new_session: true } : {}),
+        }),
       });
     } catch {
       showError('Message not sent. Check your connection and try again.');
@@ -997,10 +1270,38 @@ export const App: React.FC = () => {
     // same note (which may arrive first) is recognised as a duplicate.
     const created = await res.json().catch(() => null);
     const serverId: string | undefined = created?.id ?? created?.note?.id;
+    const taskId: string | null = created?.task_id ?? created?.note?.task_id ?? null;
+    if (startsSession) {
+      // Open the new session at once; its messages load from the server.
+      if (taskId) {
+        const now = new Date().toISOString();
+        const firstLine = text.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+        flushRead();
+        setOpenSessionRow({
+          id: taskId,
+          thread_id: activeThreadId,
+          title: firstLine.length > 80 ? `${firstLine.slice(0, 80).trimEnd()}…` : firstLine || 'Chat',
+          state: 'working',
+          status: 'running',
+          kind: 'chat',
+          executor: 'chat',
+          note_count: 1,
+          unread: 0,
+          created_at: now,
+          updated_at: now,
+          activity_at: now,
+        });
+        setOpenSessionRef({ room: activeThreadId, id: taskId });
+      }
+      refreshWallet();
+      window.setTimeout(refreshWallet, 4000);
+      return;
+    }
     const newNote: Note = {
       id: serverId ?? `local-${Math.random().toString(36).slice(2)}`,
       seq: typeof (created?.seq ?? created?.note?.seq) === 'number' ? created?.seq ?? created?.note?.seq : undefined,
       thread_id: activeThreadId,
+      task_id: sessionId ?? taskId,
       body: text,
       author_user_id: userProfile?.id || 'user',
       author_name: userProfile?.handle ? `@${userProfile.handle}` : 'You',
@@ -1512,6 +1813,34 @@ export const App: React.FC = () => {
     .filter((a): a is Agent => !!a)
     .map((agent) => ({ agent, model: botModelLabel(agent, localEngine) }));
   const pendingApprovalsCount = approvals.filter((a) => a.status === 'pending').length;
+  // The office chat's sessions, in the middle of the chat panel.
+  const listHere = sessionList.room === activeThreadId;
+  const sessionListElement = sessionsMode ? (
+    <SessionList
+      rows={listHere ? sessionList.rows : []}
+      counts={listHere ? sessionList.counts : null}
+      show={sessionList.show}
+      bot={listBot}
+      bots={roomBots.map((b) => b.agent).sort((a, b) => byName(a.name, b.name))}
+      loading={!listHere || sessionList.loading}
+      hasOlder={listHere && !!sessionList.cursor}
+      away={away && away.room === activeThreadId ? away.summary : null}
+      onFilter={(show, bot) => setSessionList((l) => ({ ...l, show, bot }))}
+      onOpen={openSession}
+      onShowOlder={showOlderSessions}
+      onMarkSeen={() => {
+        if (activeThreadId) void markAwaySeen(activeThreadId);
+        setAway(null);
+      }}
+    />
+  ) : null;
+  const openSessionShown = activeSessionId && openSessionRow?.id === activeSessionId ? openSessionRow : null;
+  const sessionApproval = openSessionShown
+    ? approvals.find(
+        (a) =>
+          (openSessionShown.approval_id && a.id === openSessionShown.approval_id) || a.task_id === openSessionShown.id
+      ) ?? null
+    : null;
   // Full-width pages fill what the sidebar leaves.
   const wideSpan = sidebarRail ? 'md:col-span-11' : 'md:col-span-9';
 
@@ -1584,6 +1913,10 @@ export const App: React.FC = () => {
           ? tr('What do you need help with?')
           : activeTab === 'chat' && activeOffice?.role === 'viewer'
           ? tr('You can view this office')
+          : activeTab === 'chat' && sessionsMode
+          ? activeSessionId
+            ? tr('Reply in this session…')
+            : tr('Message your bots… starts a new session')
           : undefined
       }
       composerText={composerText}
@@ -1821,8 +2154,8 @@ export const App: React.FC = () => {
                   thread={activeThread}
                   officeName={activeThread?.kind === 'office' ? activeOffice?.name : undefined}
                   notes={notes}
-                  notesLoadedFor={notesPage.threadId}
-                  hasEarlier={notesPage.threadId === activeThreadId && notesPage.hasMore}
+                  notesLoadedFor={notesPage.key}
+                  hasEarlier={notesPage.key === (activeSessionId ?? activeThreadId) && notesPage.hasMore}
                   earlierCount={notesPage.earlier}
                   onLoadEarlier={loadEarlierNotes}
                   myUserId={userProfile?.id}
@@ -1860,6 +2193,18 @@ export const App: React.FC = () => {
                   onUseOwnKey={() => {
                     openSettings('account');
                   }}
+                  sessionList={activeSessionId ? undefined : sessionListElement ?? undefined}
+                  session={openSessionShown}
+                  onCloseSession={closeSession}
+                  onSearchSession={
+                    activeSessionId
+                      ? async (q) => (await fetchSessionNotes(activeSessionId, { q, limit: 50 })).notes
+                      : undefined
+                  }
+                  sessionApproval={sessionApproval}
+                  onDecideApproval={handleDecideApproval}
+                  seenSeq={activeSessionId ? sessionSeen : undefined}
+                  onSeen={activeSessionId ? onSessionSeen : undefined}
                 />
                 )}
                             </>
