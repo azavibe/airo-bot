@@ -3,6 +3,8 @@ import { Search, Plus, Trash2, Download, Loader2, ArrowLeft, Upload, FileDown } 
 import { Office } from '../types';
 import { recordTitle } from '../utils/format';
 import { HeaderButton, PageHeader } from './PageHeader';
+import { RowMenu } from './RowMenu';
+import { useNarrow } from '../utils/useMedia';
 
 // The office's contacts: one per person or customer, linked from its
 // leads, invoices, bookings and tickets. Bots add contacts when the records
@@ -359,6 +361,15 @@ export const ContactsView: React.FC<{
       setBusy(false);
     }
   };
+  const narrow = useNarrow();
+  const exportCsv = () => {
+    if (!office) return;
+    const a = document.createElement('a');
+    a.href = `/api/offices/${office.id}/contacts/export`;
+    a.download = 'contacts.csv';
+    a.click();
+  };
+
   const importStripe = async () => {
     if (!office) return;
     setBusy(true);
@@ -437,6 +448,20 @@ export const ContactsView: React.FC<{
         }
         actions={
           <>
+            {/* Phones: the three file actions share one "⋯" so the title fits. */}
+            {narrow && office && (
+              <RowMenu
+                label="More contact actions"
+                items={[
+                  ...(busy ? [] : [{ label: 'Import CSV', onSelect: () => csvInput.current?.click() }]),
+                  { label: 'Export CSV', onSelect: exportCsv },
+                  ...(busy ? [] : [{ label: 'Import from Stripe', onSelect: () => void importStripe() }]),
+                ]}
+                buttonClassName="w-8 h-8 rounded-full flex items-center justify-center border border-white/10 text-neutral-300 hover:text-white hover:border-white/20 transition-colors"
+              />
+            )}
+            {!narrow && (
+              <>
             <HeaderButton
               compact
               icon={<Upload className="w-3.5 h-3.5" />}
@@ -450,13 +475,7 @@ export const ContactsView: React.FC<{
               icon={<FileDown className="w-3.5 h-3.5" />}
               label="Export CSV"
               title="Download every contact as a CSV file"
-              onClick={() => {
-                if (!office) return;
-                const a = document.createElement('a');
-                a.href = `/api/offices/${office.id}/contacts/export`;
-                a.download = 'contacts.csv';
-                a.click();
-              }}
+              onClick={exportCsv}
               disabled={!office}
             />
             <HeaderButton
@@ -467,6 +486,8 @@ export const ContactsView: React.FC<{
               onClick={importStripe}
               disabled={busy || !office}
             />
+              </>
+            )}
             <HeaderButton
               primary
               icon={<Plus className="w-3.5 h-3.5 stroke-[2.5]" />}

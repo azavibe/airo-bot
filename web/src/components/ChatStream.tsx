@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { Zap, X, Play, Square, ListChecks, ChevronLeft, Search } from 'lucide-react';
+import { Zap, X, Play, Square, ListChecks, ChevronLeft, Search, Users } from 'lucide-react';
 import { GUEST_EXAMPLES, GuestActions, OpenAuth } from './GuestWelcome';
 
 import { Thread, Note, Agent, NoteAction, OfficeApp, SessionRow, Approval } from '../types';
@@ -840,9 +840,15 @@ ${a}`)
               <button
                 onClick={onOpenTeam}
                 title={t('The bots of this office')}
-                className="h-7 px-2.5 rounded-full border border-white/10 text-[11.5px] text-neutral-300 hover:text-white hover:border-white/20 transition-colors flex-shrink-0"
+                aria-label={roomBots.length === 1 ? t('1 bot') : t('{n} bots', { n: roomBots.length })}
+                className="h-7 px-2.5 rounded-full border border-white/10 text-[11.5px] text-neutral-300 hover:text-white hover:border-white/20 transition-colors flex-shrink-0 flex items-center gap-1"
               >
-                {roomBots.length === 1 ? t('1 bot') : t('{n} bots', { n: roomBots.length })}
+                {/* Phones: an icon and the number, so the office's name fits. */}
+                <Users className="w-3 h-3 text-neutral-500 sm:hidden" aria-hidden="true" />
+                <span className="sm:hidden">{roomBots.length}</span>
+                <span className="hidden sm:inline">
+                  {roomBots.length === 1 ? t('1 bot') : t('{n} bots', { n: roomBots.length })}
+                </span>
               </button>
             )}
             {spend && (
@@ -879,14 +885,15 @@ ${a}`)
                 title={paused ? t("Run: let this office's bots work again") : t("Stop: this office's bots start no new work")}
                 aria-label={paused ? t('Run the office') : t('Stop the office')}
                 aria-pressed={!paused}
-                className={`h-7 flex items-center gap-1.5 px-2.5 rounded-full text-[11.5px] font-medium transition-colors flex-shrink-0 ${
+                className={`h-7 flex items-center justify-center gap-1.5 rounded-full text-[11.5px] font-medium transition-colors flex-shrink-0 ${
                   paused
-                    ? 'bg-accent text-accent-fg hover:bg-accent/90'
-                    : 'border border-white/10 text-neutral-300 hover:text-white hover:border-white/20'
+                    ? 'px-2.5 bg-accent text-accent-fg hover:bg-accent/90'
+                    : 'w-7 sm:w-auto sm:px-2.5 border border-white/10 text-neutral-300 hover:text-white hover:border-white/20'
                 }`}
               >
                 {paused ? <Play className="w-3 h-3 fill-current" /> : <Square className="w-2.5 h-2.5 fill-current" />}
-                <span>{paused ? t('Run') : t('Stop')}</span>
+                {/* A running office's Stop is an icon on phones; Run keeps its word. */}
+                <span className={paused ? '' : 'hidden sm:inline'}>{paused ? t('Run') : t('Stop')}</span>
               </button>
             )}
           </div>

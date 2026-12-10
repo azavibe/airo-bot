@@ -1,7 +1,8 @@
 import { KanbanBoard } from './KanbanBoard';
 import { AppChart } from './AppChart';
-import { RowMenu } from './RowMenu';
+import { RowMenu, RowMenuItem } from './RowMenu';
 import { recordTitle } from '../utils/format';
+import { useNarrow } from '../utils/useMedia';
 import React, { useState, useMemo, useEffect } from 'react';
 import { AppSchema, OfficeRecord } from '../types';
 import {
@@ -29,8 +30,13 @@ interface ServerDrivenAppRendererProps {
   bottomDock?: React.ReactNode;
   /** Shown instead of the app title (the Apps screen puts its app picker here). */
   headerLeft?: React.ReactNode;
-  /** Extra buttons before "New record". */
+  /** Extra buttons before "New record" (hidden on phones; put them in
+   *  `menuLead` there). */
   headerActions?: React.ReactNode;
+  /** The header's "⋯" menu: these first, then Reset layout, then
+   *  `menuItems` (the app's own: archive, delete). */
+  menuLead?: RowMenuItem[];
+  menuItems?: RowMenuItem[];
   /** Sends a quick action's message to the office chat; absent hides them. */
   onQuickAction?: (message: string) => void;
   /** Converts a record by one of the app's `convert` rules. */
@@ -55,11 +61,14 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
   bottomDock,
   headerLeft,
   headerActions,
+  menuLead,
+  menuItems,
   onQuickAction,
   onConvertRecord,
   embedded = false,
 }) => {
   const [isResetting, setIsResetting] = useState(false);
+  const narrow = useNarrow();
 
   // Safe schema resolution: validate views array
   const hasInvalidSchema = !schema || !schema.views || !Array.isArray(schema.views) || schema.views.length === 0;
@@ -112,7 +121,19 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
     [effectiveSchema]
   );
 
+  // A new record is one of the app's records as its board or table shows
+  // them: the open view when it is one, else the first that is (a chart
+  // has no fields to fill).
+  const formView = useMemo(
+    () =>
+      activeView && (activeView.type === 'kanban' || activeView.type === 'datatable')
+        ? activeView
+        : views.find((v) => v.type === 'kanban' || v.type === 'datatable') || activeView,
+    [activeView, views]
+  );
+
   const formFields = useMemo(() => {
+    const activeView = formView;
     if (!activeView) return [{ key: 'name', label: 'Name / Title' }];
     if (activeView.type === 'kanban') {
       return (activeView.card_fields || ['name', 'phone', 'estimated_value']).map((f: string) => ({
@@ -130,10 +151,11 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
       }));
     }
     return [{ key: 'name', label: 'Name / Title' }];
-  }, [activeView]);
+  }, [formView]);
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const activeView = formView;
     if (!activeView) return;
     const initialStatus =
       activeView.type === 'kanban' && activeView.columns && activeView.columns.length > 0
@@ -174,6 +196,55 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
     }
   };
 
+  // The header's "⋯": what doesn't fit (phones), Reset layout, the app's own.
+  const appMenu: RowMenuItem[] = [
+    ...(menuLead ?? []),
+    ...(onResetMod && !embedded
+      ? [{ label: isResetting ? 'Resetting…' : 'Reset layout', onSelect: () => void handleReset() }]
+      : []),
+    ...(menuItems ?? []),
+  ];
+
+  // The views, on one line that scrolls sideways when they don't fit.
+  const viewSwitch =
+    views.length > 1 ? (
+      <div className={`min-w-0 overflow-x-auto no-scrollbar ${embedded ? '' : '-mx-4 px-4 sm:mx-0 sm:px-0'}`}>
+        <div className="flex w-max p-1 rounded-full bg-white/[0.06] border border-white/10" role="tablist" aria-label="Views">
+          {views.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              role="tab"
+              aria-selected={activeView?.id === v.id}
+              onClick={() => setActiveViewId(v.id)}
+              className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
+                activeView?.id === v.id
+                  ? 'bg-accent text-accent-fg shadow-sm font-semibold'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              {v.title}
+            </button>
+          ))}
+        </div>
+      </div>
+    ) : null;
+
+  const newRecordButton = (
+    <button
+      type="button"
+      onClick={() => setIsModalOpen(true)}
+      aria-label="New record"
+      title="New record"
+      className={`flex-shrink-0 flex items-center justify-center gap-1.5 rounded-full bg-accent text-accent-fg text-xs font-semibold hover:bg-accent/90 transition-all shadow-glow-white active:scale-95 ${
+        embedded ? 'ml-auto px-3 py-1.5' : 'w-8 h-8 sm:w-auto sm:h-auto sm:px-3.5 sm:py-1.5'
+      }`}
+    >
+      <Plus className={embedded ? 'w-3.5 h-3.5' : 'w-4 h-4 sm:w-3.5 sm:h-3.5'} />
+      <span className={embedded ? '' : 'hidden sm:inline'}>New record</span>
+    </button>
+  );
+
   return (
     <div className={embedded ? 'w-full min-w-0 flex flex-col select-none' : 'w-full h-full flex flex-col justify-between overflow-hidden select-none'}>
       {/* Design Mode Indicator Banner */}
@@ -211,74 +282,50 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
       {/* App Header & Navigation */}
       {/* relative z-20: the blur makes the header its own layer; without a
           z-index the cards below painted over the app picker's list. */}
-      <div
-        className={
-          embedded
-            ? 'flex flex-col gap-2.5 mb-3'
-            : 'relative z-20 flex-shrink-0 flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-4 px-4 sm:px-6 py-3 sm:py-4 border-b border-white/[0.08] bg-black/20 backdrop-blur-md'
-        }
-      >
-        {embedded ? headerLeft : headerLeft ?? (
-          <div>
-            <h1 className="text-xl font-bold text-white tracking-tight">{appTitle}</h1>
-            <p className="text-xs text-neutral-400 mt-0.5">
-              {records.length} {records.length === 1 ? 'record' : 'records'}
-            </p>
+      {embedded ? (
+        <div className="flex flex-col gap-2.5 mb-3">
+          {headerLeft}
+          <div className="flex items-center gap-3 min-w-0">
+            {viewSwitch}
+            {headerActions}
+            {newRecordButton}
           </div>
-        )}
-
-        {/* View Switcher & Quick Actions */}
-        <div className="flex items-center gap-3 flex-wrap">
-          {views.length > 1 && (
-            <div className="flex p-1 rounded-full bg-white/[0.06] border border-white/10">
-              {views.map((v) => (
-                <button
-                  key={v.id}
-                  onClick={() => setActiveViewId(v.id)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
-                    activeView?.id === v.id
-                      ? 'bg-accent text-accent-fg shadow-sm font-semibold'
-                      : 'text-neutral-400 hover:text-white'
-                  }`}
-                >
-                  {v.title}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Escape Hatch: 1-Click Reset to Default Blueprint */}
-          {onResetMod && !embedded && (
-            <button
-              onClick={handleReset}
-              disabled={isResetting}
-              title="Reset this app's layout to the original"
-              className="px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 text-neutral-300 hover:text-white border border-white/10 text-xs font-medium flex items-center gap-1.5 transition-colors"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{isResetting ? 'Resetting…' : 'Reset layout'}</span>
-            </button>
-          )}
-
-          {headerActions}
-          <button
-            onClick={() => setIsModalOpen(true)}
-            className={`flex items-center gap-1.5 rounded-full bg-accent text-accent-fg text-xs font-semibold hover:bg-accent/90 transition-all shadow-glow-white active:scale-95 ${
-              embedded ? 'ml-auto px-3 py-1.5' : 'px-3.5 py-1.5'
-            }`}
-          >
-            <Plus className="w-3.5 h-3.5" /> New record
-          </button>
         </div>
-      </div>
+      ) : (
+        <div className="relative z-20 flex-shrink-0 flex flex-col gap-2.5 px-4 sm:px-6 pt-3 pb-2.5 sm:pt-4 sm:pb-3 border-b border-white/[0.08] bg-black/20 backdrop-blur-md">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="flex-1 min-w-0">
+              {headerLeft ?? (
+                <div>
+                  <h1 className="text-xl font-bold text-white tracking-tight truncate">{appTitle}</h1>
+                  <p className="text-xs text-neutral-400 mt-0.5">
+                    {records.length} {records.length === 1 ? 'record' : 'records'}
+                  </p>
+                </div>
+              )}
+            </div>
+            {headerActions && <div className="hidden sm:flex items-center gap-2 flex-shrink-0">{headerActions}</div>}
+            {appMenu.length > 0 && (
+              <RowMenu
+                label={`${appTitle} options`}
+                items={appMenu}
+                className="flex-shrink-0"
+                buttonClassName="w-8 h-8 rounded-full flex items-center justify-center bg-white/5 border border-white/10 text-neutral-300 hover:text-white hover:bg-white/10 transition-colors"
+              />
+            )}
+            {newRecordButton}
+          </div>
+          {viewSwitch}
+        </div>
+      )}
 
       {/* Scrollable Content */}
-      <div className={embedded ? 'space-y-4' : 'flex-1 min-h-0 overflow-y-auto p-5 pb-6 space-y-6'}>
+      <div className={embedded ? 'space-y-4' : 'flex-1 min-h-0 overflow-y-auto p-3 sm:p-5 pb-6 space-y-4 sm:space-y-6'}>
         {/* Header Metrics Row */}
         {headerMetrics.length > 0 && (
           <div
             onClick={() => handleWidgetClick('header_metrics')}
-            className={`grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] ${embedded ? 'gap-2.5' : 'gap-4'} ${
+            className={`grid grid-cols-2 sm:grid-cols-[repeat(auto-fit,minmax(150px,1fr))] ${embedded ? 'gap-2.5' : 'gap-2.5 sm:gap-4'} ${
               designMode
                 ? 'ring-1 ring-amber-400/40 hover:ring-2 hover:ring-amber-400 hover:shadow-glow-amber cursor-pointer rounded-2xl p-2 transition-all relative group'
                 : ''
@@ -297,9 +344,9 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
                   : matchingRecords.length;
 
               return (
-                <div key={m.id} className={`app-card space-y-1 ${embedded ? 'p-3' : 'p-4'}`}>
-                  <span className="text-xs text-neutral-400 font-medium">{m.label}</span>
-                  <div className={`${embedded ? 'text-xl' : 'text-2xl'} font-bold text-white tracking-tight`}>
+                <div key={m.id} className={`app-card space-y-1 min-w-0 ${embedded ? 'p-3' : 'p-3 sm:p-4'}`}>
+                  <span className="block text-xs text-neutral-400 font-medium truncate">{m.label}</span>
+                  <div className={`${embedded ? 'text-xl' : 'text-xl sm:text-2xl'} font-bold text-white tracking-tight truncate`}>
                     {m.aggregation === 'sum' ? `$${count.toLocaleString()}` : count}
                   </div>
                 </div>
@@ -311,15 +358,19 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
         {/* Quick actions: each asks the office's team for one job, in the
             office chat, where the Architect hands it to the right bot. */}
         {onQuickAction && quickActions.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] text-neutral-500">Ask the team:</span>
+          <div
+            className={`flex items-center gap-2 ${
+              embedded ? 'flex-wrap' : '-mx-3 px-3 sm:mx-0 sm:px-0 overflow-x-auto no-scrollbar sm:flex-wrap'
+            }`}
+          >
+            <span className="text-[11px] text-neutral-500 whitespace-nowrap flex-shrink-0">Ask the team:</span>
             {quickActions.map((a, i) => (
               <button
                 key={`${a.label}-${i}`}
                 type="button"
                 onClick={() => onQuickAction((a.ask || a.label).trim())}
                 title={a.ask || a.label}
-                className="h-7 px-3 rounded-full border border-white/10 text-[12px] text-neutral-200 hover:text-white hover:border-white/25 hover:bg-white/5 transition-colors"
+                className="h-7 px-3 flex-shrink-0 whitespace-nowrap rounded-full border border-white/10 text-[12px] text-neutral-200 hover:text-white hover:border-white/25 hover:bg-white/5 transition-colors"
               >
                 {a.label}
               </button>
@@ -364,7 +415,8 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
               conversions={effectiveSchema?.convert}
               onConvert={onConvertRecord}
               cardFields={activeView.card_fields}
-              paged={embedded}
+              paged={embedded || narrow}
+              capHeight={embedded}
             />
           </div>
         )}
@@ -385,7 +437,7 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
               </span>
             )}
             <div className="p-3 border-b border-white/10 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 bg-white/5 px-3 py-1.5 rounded-xl border border-white/10 text-xs w-64 max-w-full min-w-0">
+              <div className="flex items-center gap-2 bg-white/5 px-3 py-1.5 rounded-xl border border-white/10 text-xs flex-1 sm:flex-none sm:w-64 max-w-full min-w-0">
                 <Search className="w-3.5 h-3.5 text-neutral-400" />
                 <input
                   type="text"
@@ -395,11 +447,62 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
                   className="bg-transparent border-none outline-none text-white placeholder-neutral-500 w-full text-xs"
                 />
               </div>
-              <span className="text-xs text-neutral-400">
+              <span className="text-xs text-neutral-400 whitespace-nowrap flex-shrink-0">
                 {searchTerm.trim() ? `${filteredRecords.length} of ${records.length}` : `${records.length} records`}
               </span>
             </div>
 
+            {/* Phones: a row per record (its first column, the money, the
+                stage, the rest on one line) instead of a squeezed table. */}
+            {narrow ? (
+              filteredRecords.length === 0 ? (
+                <p className="p-8 text-center text-xs text-neutral-500 italic">
+                  {records.length === 0 ? 'No records yet. Use "New record" to add one.' : 'No records match this filter.'}
+                </p>
+              ) : (
+                <ul className="divide-y divide-white/5">
+                  {filteredRecords.map((r) => {
+                    const cols: any[] = activeView.columns || [];
+                    const keyOf = (c: any) => c.key || c.id || c;
+                    const text = (c: any) => {
+                      const val = r.data[keyOf(c)];
+                      if (c.type === 'currency' && typeof val === 'number') return `$${val.toLocaleString()}`;
+                      return val === undefined || val === null || val === '' ? '' : String(val);
+                    };
+                    const [first, ...rest] = cols;
+                    const money = rest.find((c) => c.type === 'currency');
+                    const badge = rest.find((c) => c.type === 'badge');
+                    const line = rest
+                      .filter((c) => c !== money && c !== badge)
+                      .map(text)
+                      .filter(Boolean)
+                      .join(' · ');
+                    return (
+                      <li key={r.id} className="flex items-center gap-3 px-3.5 py-3">
+                        <div className="flex-1 min-w-0">
+                          <div className="text-[13px] font-medium text-white truncate">
+                            {(first && text(first)) || recordTitle(r.data)}
+                          </div>
+                          {line && <div className="text-[11.5px] text-neutral-400 truncate mt-0.5">{line}</div>}
+                        </div>
+                        <div className="flex flex-col items-end gap-1 flex-shrink-0">
+                          {money && text(money) && <span className="text-[13px] text-neutral-100">{text(money)}</span>}
+                          <span className="bg-white/10 px-2 py-0.5 rounded-full text-[10.5px] text-neutral-300 whitespace-nowrap">
+                            {(badge && text(badge)) || r.status}
+                          </span>
+                        </div>
+                        {onDeleteRecord && (
+                          <RowMenu
+                            label={`Options for ${recordTitle(r.data)}`}
+                            items={[{ label: 'Delete record', danger: true, onSelect: () => onDeleteRecord(r) }]}
+                          />
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )
+            ) : (
             <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
@@ -458,6 +561,7 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
               </tbody>
             </table>
             </div>
+            )}
           </div>
         )}
 
@@ -528,7 +632,10 @@ export const ServerDrivenAppRenderer: React.FC<ServerDrivenAppRendererProps> = (
           }}
         >
           <div className="glass-panel m-auto w-full max-w-md p-6 space-y-4" role="dialog" aria-modal="true">
-            <h2 className="text-lg font-bold text-white">New {activeView?.title || 'Record'}</h2>
+            <div>
+              <h2 className="text-lg font-bold text-white">New record</h2>
+              <p className="text-xs text-neutral-400 mt-0.5">{appTitle}</p>
+            </div>
             {formError && (
               <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-xs text-red-300">{formError}</div>
             )}

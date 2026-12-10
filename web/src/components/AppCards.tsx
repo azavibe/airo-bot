@@ -5,6 +5,7 @@ import { RowMenu, RowMenuItem, useContextMenu } from './RowMenu';
 import { Shell, inputClass, useAction } from './Dialogs';
 import { APP_COLORS, APP_ICONS, AppIcon, AppLook, isEmoji, lookOf } from '../utils/appLook';
 import { useT } from '../i18n';
+import { useNarrow } from '../utils/useMedia';
 
 // An office's apps as cards: each app's icon on its colour, its name and
 // how many records it holds. A card opens its app; its "⋯" (or a
@@ -160,6 +161,9 @@ export const AppCards: React.FC<{
   compact = false,
 }) => {
   const t = useT();
+  // Phones get the side panel's two columns of smaller tiles.
+  const narrow = useNarrow();
+  const tight = compact || narrow;
   const contextMenu = useContextMenu();
   const [editing, setEditing] = useState<AppTarget | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -255,7 +259,11 @@ export const AppCards: React.FC<{
         tabIndex={-1}
         onChange={(e) => void onFile(e.target.files?.[0])}
       />
-      <ul className={`grid gap-3 ${compact ? 'grid-cols-2' : 'grid-cols-[repeat(auto-fill,minmax(180px,1fr))]'}`}>
+      <ul
+        className={`grid ${
+          tight ? 'grid-cols-2 gap-2.5' : 'grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3'
+        }`}
+      >
         {targets.map((target) => {
           const slug = slugOf(target);
           const count = counts[slug];
@@ -265,10 +273,10 @@ export const AppCards: React.FC<{
                 type="button"
                 onClick={() => onOpen(target)}
                 onContextMenu={(e) => contextMenu.open(e, menuItems(target))}
-                className={`app-tile w-full text-left flex flex-col ${compact ? 'gap-2.5 p-3' : 'gap-3.5 p-4'}`}
+                className={`app-tile w-full h-full text-left flex flex-col ${tight ? 'gap-2.5 p-3' : 'gap-3.5 p-4'}`}
               >
                 <span className="relative inline-flex">
-                  <AppIcon look={lookFor(target)} size={compact ? 34 : 44} />
+                  <AppIcon look={lookFor(target)} size={tight ? 36 : 44} />
                   {(pending[slug] ?? 0) > 0 && (
                     <span
                       className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-white text-page text-[10.5px] font-semibold flex items-center justify-center ring-2 ring-[rgb(var(--c-surface-2))]"
@@ -279,7 +287,7 @@ export const AppCards: React.FC<{
                   )}
                 </span>
                 <span className="min-w-0 w-full">
-                  <span className={`block font-semibold text-white truncate ${compact ? 'text-[12.5px]' : 'text-[14px]'}`}>
+                  <span className={`block font-semibold text-white truncate ${tight ? 'text-[13px]' : 'text-[14px]'}`}>
                     {nameOf(target)}
                   </span>
                   <span className="block text-[11px] text-neutral-500 mt-0.5">
@@ -301,7 +309,7 @@ export const AppCards: React.FC<{
               type="button"
               onClick={onAdd}
               className={`w-full h-full flex flex-col items-start justify-center gap-2 rounded-2xl border border-dashed border-white/15 text-neutral-400 hover:text-white hover:border-white/30 transition-colors ${
-                compact ? 'p-3 min-h-[96px]' : 'p-4 min-h-[122px]'
+                tight ? 'p-3 min-h-[96px]' : 'p-4 min-h-[122px]'
               }`}
             >
               <span className="w-9 h-9 rounded-xl border border-white/15 flex items-center justify-center">

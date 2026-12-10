@@ -374,14 +374,15 @@ export const SettingsView: React.FC<SettingsViewProps> = (props) => {
         title={t('Settings')}
         description={t('Your account, how the app looks and sounds, and the tools it connects to.')}
       >
-        <div className="flex flex-wrap gap-1" role="tablist">
+        {/* One line; on a phone it scrolls sideways rather than wrapping. */}
+        <div className="flex gap-1 -mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto no-scrollbar" role="tablist">
           {sections.map(([id, label]) => (
             <button
               key={id}
               role="tab"
               aria-selected={shown === id}
               onClick={() => onChangeSection(id)}
-              className={`px-3.5 py-1.5 rounded-full text-xs whitespace-nowrap transition-colors ${
+              className={`px-3 sm:px-3.5 py-1.5 rounded-full text-xs whitespace-nowrap flex-shrink-0 transition-colors ${
                 shown === id ? 'bg-white/10 text-white' : 'text-neutral-400 hover:text-white hover:bg-white/[0.05]'
               }`}
             >

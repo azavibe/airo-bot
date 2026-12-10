@@ -20,6 +20,7 @@ import {
   PanelLeft,
   Paperclip,
   X,
+  CalendarDays,
 } from 'lucide-react';
 import { useT } from '../i18n';
 
@@ -118,6 +119,9 @@ interface BottomDockProps {
   officeName?: string;
   /** Opens a section of the current office (Goal, Memory, Documents). */
   onOpenOfficeSection?: (tab: EditOfficeTab) => void;
+  /** Opens the office's Schedule full screen (phones; elsewhere it is a
+   *  tab of the side panel). */
+  onOpenSchedule?: () => void;
   /** What the empty message box says (e.g. while setting up an office). */
   placeholder?: string;
 }
@@ -153,6 +157,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   onOpenVoiceSettings,
   officeName,
   onOpenOfficeSection,
+  onOpenSchedule,
   placeholder: placeholderProp,
 }) => {
   const t = useT();
@@ -604,6 +609,23 @@ export const BottomDock: React.FC<BottomDockProps> = ({
               )}
             </button>
           ))}
+          {onOpenSchedule && (
+            // Phones only: elsewhere the side panel has a Schedule tab.
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenuOpen(false);
+                onOpenSchedule();
+              }}
+              className="md:hidden w-full flex items-center gap-2.5 px-3.5 py-2 text-left text-neutral-300 hover:text-white hover:bg-white/[0.06]"
+            >
+              <span className="text-neutral-400">
+                <CalendarDays className="w-4 h-4" />
+              </span>
+              <span className="flex-1">{t('Schedule')}</span>
+            </button>
+          )}
           {onToggleSidebarMobile && (
             <>
               <div className="md:hidden my-1 border-t border-white/10" />

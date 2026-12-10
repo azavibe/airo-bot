@@ -175,14 +175,14 @@ export const BotSpendPanel: React.FC<{ botId: string }> = ({ botId }) => {
           }}
           inputMode="numeric"
           placeholder="No cap"
-          className="w-28 px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-white text-xs outline-none focus:border-white/30"
+          className="flex-1 min-w-0 sm:flex-none sm:w-28 px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-white text-xs outline-none focus:border-white/30"
         />
-        <span className="text-[11px] text-neutral-500">credits</span>
+        <span className="text-[11px] text-neutral-500 shrink-0">credits</span>
         <button
           type="button"
           onClick={() => void saveCap()}
           disabled={busy || cap === (stats.monthly_cap ? String(stats.monthly_cap) : '')}
-          className="ml-auto h-7 px-3 rounded-lg bg-white/10 text-white text-[11.5px] font-medium hover:bg-white/15 disabled:opacity-40"
+          className="sm:ml-auto shrink-0 whitespace-nowrap h-7 px-3 rounded-lg bg-white/10 text-white text-[11.5px] font-medium hover:bg-white/15 disabled:opacity-40"
         >
           {busy ? 'Saving…' : 'Set cap'}
         </button>

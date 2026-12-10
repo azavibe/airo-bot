@@ -4,6 +4,8 @@ import { ChatAppsSplit } from './components/ChatAppsSplit';
 import { MAX_ATTACHMENTS, addDocument, whyNotReadable } from './utils/files';
 import { ChatStream } from './components/ChatStream';
 import { AppsPanel } from './components/AppsPanel';
+import { SchedulePanel } from './components/SchedulePanel';
+import { useEscape } from './utils/useEscape';
 import { AuthModal } from './components/AuthModal';
 import { SETTINGS_PATHS, SYNC_CODE_KEY, settingsSectionFromPath } from './components/settingsPaths';
 import type { SettingsSection } from './components/settingsPaths';
@@ -161,6 +163,9 @@ export const App: React.FC = () => {
   // Navigation State
   const [activeTab, setActiveTab] = useState<Tab>(() => tabFromPath(window.location.pathname));
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [phoneScheduleOpen, setPhoneScheduleOpen] = useState(false);
+  useEscape(isMobileSidebarOpen, useCallback(() => setIsMobileSidebarOpen(false), []));
+  useEscape(phoneScheduleOpen, useCallback(() => setPhoneScheduleOpen(false), []));
   const openMobileNav = useCallback(() => setIsMobileSidebarOpen(true), []);
   const [inDesktopApp] = useState(isDesktopApp);
   // The desktop window is an app, not a web page: right-click never shows
@@ -1768,6 +1773,10 @@ export const App: React.FC = () => {
   // How its apps look, and what this person may do with them.
   const appLooks = appsOffice?.app_looks ?? null;
   const appsRole = appsOffice?.role ?? 'owner';
+  // The bots of the office's rooms: who the Schedule can give tasks to.
+  const scheduleBots = appsOffice
+    ? agents.filter((a) => roomsOf(appsOffice, threads, offices).some((t) => t.agent_ids?.includes(a.id)))
+    : [];
   const appCardProps = {
     officeId: isGuest ? null : appsOfficeId,
     looks: appLooks,
@@ -1931,6 +1940,7 @@ export const App: React.FC = () => {
       onOpenOfficeSection={
         isGuest || !activeOffice ? undefined : (tab) => setDialog({ kind: 'editOffice', office: activeOffice, tab })
       }
+      onOpenSchedule={isGuest || !appsOfficeId ? undefined : () => setPhoneScheduleOpen(true)}
     />
   );
 
@@ -2232,13 +2242,7 @@ export const App: React.FC = () => {
                   {...appCardProps}
                   onArchiveApp={isGuest ? undefined : (app) => setAppArchived(app, true)}
                   onDeleteApp={isGuest ? undefined : (app) => setDialog({ kind: 'deleteApp', app })}
-                  scheduleBots={
-                    appsOffice
-                      ? agents.filter((a) =>
-                          roomsOf(appsOffice, threads, offices).some((t) => t.agent_ids?.includes(a.id))
-                        )
-                      : []
-                  }
+                  scheduleBots={scheduleBots}
                 />
               </>
             }
@@ -2424,6 +2428,48 @@ export const App: React.FC = () => {
           <button onClick={() => setNotice(null)} aria-label="Dismiss" className="ml-1 opacity-70 hover:opacity-100">
             <X className="w-3 h-3" />
           </button>
+        </div>
+      )}
+
+      {/* Schedule on a phone: the side panel (with its Schedule tab) isn't
+          shown there, so the dock's menu opens it full screen. */}
+      {phoneScheduleOpen && appsOffice && (
+        <div
+          className="fixed inset-0 z-50 md:hidden bg-black/70 backdrop-blur-md p-3 flex"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPhoneScheduleOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={tr('Schedule')}
+            className="glass-panel w-full h-full overflow-hidden flex flex-col"
+          >
+            <div className="flex items-center gap-2 px-4 h-14 flex-shrink-0 border-b border-white/[0.08]">
+              <div className="min-w-0 flex-1">
+                <h2 className="text-base font-bold text-white leading-tight">{tr('Schedule')}</h2>
+                <p className="text-[11px] text-neutral-400 truncate">{appsOffice.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPhoneScheduleOpen(false)}
+                aria-label={tr('Close')}
+                title={tr('Close')}
+                className="w-8 h-8 rounded-full flex items-center justify-center text-neutral-400 hover:text-white hover:bg-white/10 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto p-3">
+              <SchedulePanel
+                officeId={appsOffice.id}
+                bots={scheduleBots}
+                canEdit={appCardProps.canEdit}
+                onNotice={appCardProps.onNotice}
+              />
+            </div>
+          </div>
         </div>
       )}
 

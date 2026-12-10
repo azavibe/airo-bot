@@ -203,7 +203,7 @@ export const AppearancePanel: React.FC<AppearancePanelProps> = ({ saved, canSave
       </section>
 
       {/* Mode + background style */}
-      <section className="grid grid-cols-2 gap-3">
+      <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1.5">
           <h3 className="text-xs font-semibold text-white">{t('Mode')}</h3>
           <div className="flex rounded-xl bg-white/5 border border-white/10 p-0.5">
@@ -213,7 +213,7 @@ export const AppearancePanel: React.FC<AppearancePanelProps> = ({ saved, canSave
                 onClick={() => switchMode(m)}
                 aria-pressed={modeChoice === m}
                 title={m === 'system' ? t('Follow your computer or phone: light by day, dark at night') : undefined}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs transition-colors ${
+                className={`flex-1 min-w-0 flex items-center justify-center gap-1.5 py-2 sm:py-1.5 rounded-lg text-xs whitespace-nowrap transition-colors ${
                   modeChoice === m ? 'bg-white/15 text-white' : 'text-neutral-400 hover:text-white'
                 }`}
               >
@@ -231,7 +231,7 @@ export const AppearancePanel: React.FC<AppearancePanelProps> = ({ saved, canSave
                 key={s}
                 onClick={() => set('backgroundStyle', s)}
                 aria-pressed={draft.backgroundStyle === s}
-                className={`flex-1 py-1.5 rounded-lg text-xs transition-colors ${
+                className={`flex-1 min-w-0 py-2 sm:py-1.5 rounded-lg text-xs whitespace-nowrap transition-colors ${
                   draft.backgroundStyle === s ? 'bg-white/15 text-white' : 'text-neutral-400 hover:text-white'
                 }`}
               >

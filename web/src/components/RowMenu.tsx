@@ -81,17 +81,22 @@ const FloatingMenu: React.FC<{
 };
 
 // A small "⋯" menu for a row (an office, a room, a bot, a message).
-export const RowMenu: React.FC<{ label: string; items: RowMenuItem[]; className?: string }> = ({
-  label,
-  items,
-  className = '',
-}) => {
+export const RowMenu: React.FC<{
+  label: string;
+  items: RowMenuItem[];
+  className?: string;
+  /** The button's look, for a menu in a header rather than a row. */
+  buttonClassName?: string;
+}> = ({ label, items, className = '', buttonClassName }) => {
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const close = React.useCallback(() => setPos(null), []);
 
   return (
-    <div className={`relative ${pos ? '' : className}`}>
+    // No `relative` here: the list floats on its own (a portal), and a
+    // caller's `absolute` must win (it was overridden, so the button fell
+    // out of its corner). Open, it stays visible over hover-reveal classes.
+    <div className={`${className} ${pos ? '!opacity-100' : ''}`}>
       <button
         ref={buttonRef}
         type="button"
@@ -104,9 +109,12 @@ export const RowMenu: React.FC<{ label: string; items: RowMenuItem[]; className?
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={!!pos}
-        className="w-6 h-6 rounded-md flex items-center justify-center text-neutral-400 hover:text-white hover:bg-white/10 transition-colors"
+        className={
+          buttonClassName ??
+          'w-6 h-6 rounded-md flex items-center justify-center text-neutral-400 hover:text-white hover:bg-white/10 transition-colors'
+        }
       >
-        <MoreHorizontal className="w-3.5 h-3.5" />
+        <MoreHorizontal className={buttonClassName ? 'w-4 h-4' : 'w-3.5 h-3.5'} />
       </button>
       {pos && <FloatingMenu items={items} pos={pos} onClose={close} anchor={buttonRef} />}
     </div>

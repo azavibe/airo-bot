@@ -237,7 +237,8 @@ export const GoalPanel: React.FC<{ officeId: string; onGoalSaved?: (goal: string
           <p className="text-[12px] text-neutral-500">No milestones yet.</p>
         )}
         <ul>{open.map(row)}</ul>
-        <div className="flex gap-2 pt-1">
+        {/* Phones: the milestone on its own line, then the date and Add. */}
+        <div className="flex flex-wrap sm:flex-nowrap gap-2 pt-1">
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -246,14 +247,14 @@ export const GoalPanel: React.FC<{ officeId: string; onGoalSaved?: (goal: string
             }}
             maxLength={200}
             placeholder="Something measurable, e.g. 20 paying customers"
-            className={`${fieldClass} flex-1 min-w-0`}
+            className={`${fieldClass} basis-full sm:basis-auto flex-1 min-w-0`}
           />
           <input
             type="date"
             value={due}
             onChange={(e) => setDue(e.target.value)}
             aria-label="Date to reach it by"
-            className={`${fieldClass} w-[9.5rem] shrink-0 [color-scheme:dark]`}
+            className={`${fieldClass} flex-1 sm:flex-none sm:w-[9.5rem] min-w-0 sm:shrink-0 [color-scheme:dark]`}
           />
           <button
             type="button"

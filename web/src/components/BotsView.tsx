@@ -4,6 +4,7 @@ import { Zap, Copy, Check, Plus, Search, ArrowLeft, Building2, Cpu, Bot as BotIc
 import { BotAvatar } from './BotAvatar';
 import { HeaderButton, PageHeader } from './PageHeader';
 import { RowMenu, RowMenuItem, useContextMenu } from './RowMenu';
+import { useNarrow } from '../utils/useMedia';
 import { agentStatus, botModelLabel, formatCredits, statusToneClass } from '../utils/format';
 
 // The Bots page: the bots as cards on the left, the
@@ -56,6 +57,7 @@ export const BotsView: React.FC<BotsViewProps> = ({
   bottomDock,
   onImprove,
 }) => {
+  const narrow = useNarrow();
   const [query, setQuery] = useState('');
   const [deviceCode, setDeviceCode] = useState('');
   const [copied, setCopied] = useState(false);
@@ -307,7 +309,7 @@ export const BotsView: React.FC<BotsViewProps> = ({
       />
 
       {/* List and the chosen bot */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 gap-5 p-4 sm:p-6 overflow-hidden">
+      <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 gap-5 p-3 sm:p-6 overflow-hidden">
         <div className={`col-span-12 md:col-span-5 h-full min-h-0 overflow-y-auto pr-1 ${showingDetail ? 'hidden md:block' : ''}`}>
           {list}
         </div>
@@ -320,7 +322,9 @@ export const BotsView: React.FC<BotsViewProps> = ({
               <ArrowLeft className="w-3.5 h-3.5" /> All bots
             </button>
           )}
-          {showingDetail ? <div className="glass-card p-5">{detail}</div> : overview}
+          {/* A phone shows the bot's settings on the page itself: a card
+              around them would only cost width (its sections are cards). */}
+          {showingDetail ? <div className={narrow ? '' : 'glass-card p-5'}>{detail}</div> : overview}
         </div>
       </div>
 

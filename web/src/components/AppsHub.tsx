@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { OfficeApp, OfficeRecord } from '../types';
 import { ServerDrivenAppRenderer } from './ServerDrivenAppRenderer';
-import { RowMenu } from './RowMenu';
+import { RowMenuItem } from './RowMenu';
+import { useNarrow } from '../utils/useMedia';
 import { HeaderButton, PageHeader } from './PageHeader';
 import { AppCards, AppTarget } from './AppCards';
 import { AppIcon, AppLook, lookOf } from '../utils/appLook';
@@ -91,6 +92,7 @@ export const AppsHub: React.FC<AppsHubProps> = ({
   pending,
 }) => {
   const [provisioning, setProvisioning] = useState<string | null>(null);
+  const narrow = useNarrow();
   const archivedApps = allApps.filter((a) => !!a.archived_at);
   const apps = allApps.filter((a) => !a.archived_at);
 
@@ -326,10 +328,10 @@ export const AppsHub: React.FC<AppsHubProps> = ({
       >
         <ArrowLeft className="w-4 h-4" />
       </button>
-      <AppIcon look={lookOf(activeApp, looks)} size={32} />
+      <AppIcon look={lookOf(activeApp, looks)} size={narrow ? 28 : 32} />
       <span className="min-w-0">
-        <span className="block text-lg sm:text-xl font-bold text-white tracking-tight truncate">{activeApp.title}</span>
-        {officeName && <span className="block text-xs text-neutral-400 mt-0.5 truncate">{officeName}</span>}
+        <span className="block text-base sm:text-xl font-bold text-white tracking-tight truncate leading-tight">{activeApp.title}</span>
+        {officeName && <span className="block text-[11px] sm:text-xs text-neutral-400 mt-0.5 truncate">{officeName}</span>}
       </span>
     </div>
   );
@@ -357,17 +359,23 @@ export const AppsHub: React.FC<AppsHubProps> = ({
       >
         <Plus className="w-3.5 h-3.5" /> Add app
       </button>
-      {activeApp && (onArchiveApp || onDeleteApp) && (
-        <RowMenu
-          label={`${activeApp.title} options`}
-          items={[
-            ...(onArchiveApp ? [{ label: 'Archive app', onSelect: () => onArchiveApp(activeApp) }] : []),
-            ...(onDeleteApp ? [{ label: 'Delete app', danger: true, onSelect: () => onDeleteApp(activeApp) }] : []),
-          ]}
-        />
-      )}
     </>
   );
+  // The header's "⋯": on phones Design and Add app too (no room for them).
+  const menuLead: RowMenuItem[] = narrow
+    ? [
+        ...(onToggleDesignMode
+          ? [{ label: designMode ? 'Done designing' : 'Design', onSelect: onToggleDesignMode }]
+          : []),
+        { label: 'Add app', onSelect: onOpenOnboard },
+      ]
+    : [];
+  const menuItems: RowMenuItem[] = activeApp
+    ? [
+        ...(onArchiveApp ? [{ label: 'Archive app', onSelect: () => onArchiveApp(activeApp) }] : []),
+        ...(onDeleteApp ? [{ label: 'Delete app', danger: true, onSelect: () => onDeleteApp(activeApp) }] : []),
+      ]
+    : [];
 
   return (
     <div className="w-full h-full flex flex-col justify-between overflow-hidden select-none">
@@ -389,6 +397,8 @@ export const AppsHub: React.FC<AppsHubProps> = ({
             bottomDock={bottomDock}
             headerLeft={picker}
             headerActions={actions}
+            menuLead={menuLead}
+            menuItems={menuItems}
             onQuickAction={onQuickAction}
             onConvertRecord={onConvertRecord}
           />
