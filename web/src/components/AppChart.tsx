@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { OfficeRecord } from '../types';
 
 // An app's `chart` view: one series read from the app's records. `x_axis`
@@ -85,13 +85,28 @@ export const chartPoints = (view: ChartView, records: OfficeRecord[]) => {
   };
 };
 
-const W = 900;
-const H = 260;
+// The chart draws at the width it is shown at, so its text stays 11px on a
+// phone instead of shrinking with a scaled viewBox.
+const WIDE = 900;
 const PAD = { top: 16, right: 12, bottom: 34, left: 44 };
+
+// A callback ref, so it still measures when the chart first renders empty.
+const useWidth = (): [(el: HTMLElement | null) => void, number] => {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el]);
+  return [setEl, width];
+};
 
 export const AppChart: React.FC<{ view: ChartView; records: OfficeRecord[] }> = ({ view, records }) => {
   const [hover, setHover] = useState<number | null>(null);
   const [asTable, setAsTable] = useState(false);
+  const [box, measured] = useWidth();
   const { points, measure, byDate } = useMemo(() => chartPoints(view, records), [view, records]);
   const kind = view.chart_type === 'spline' ? 'spline' : 'bar';
 
@@ -111,18 +126,24 @@ export const AppChart: React.FC<{ view: ChartView; records: OfficeRecord[] }> = 
     return [1, 2, 5, 10].map((f) => f * p).find((s) => s >= raw) ?? raw;
   })();
   const top = step * 4;
+  const W = measured || WIDE;
+  const H = W < 480 ? 200 : 260;
   const plotW = W - PAD.left - PAD.right;
   const plotH = H - PAD.top - PAD.bottom;
   const band = plotW / points.length;
   const barW = Math.max(4, Math.min(24, band - 2));
   const x = (i: number) => PAD.left + band * i + band / 2;
   const y = (v: number) => PAD.top + plotH - (v / top) * plotH;
-  const labelEvery = Math.ceil(points.length / 8);
+  // Every category gets its label while columns are wide enough; months
+  // thin out to about one label every 56px. Long labels shorten to fit.
+  const labelEvery =
+    !byDate && band >= 36 ? 1 : Math.max(1, Math.ceil(points.length / Math.max(1, Math.floor(plotW / 56))));
+  const maxChars = Math.max(4, Math.floor((band * labelEvery) / 6));
   const total = points.reduce((a, p) => a + p.value, 0);
   const shown = hover !== null ? points[hover] : null;
 
   return (
-    <div className="app-card p-4 space-y-2">
+    <div ref={box} className="app-card p-4 space-y-2">
       <div className="flex items-baseline justify-between gap-3">
         <div className="min-w-0">
           <div className="text-sm font-semibold text-white truncate">{view.title}</div>
@@ -185,7 +206,7 @@ export const AppChart: React.FC<{ view: ChartView; records: OfficeRecord[] }> = 
           {points.map((p, i) =>
             i % labelEvery === 0 ? (
               <text key={p.key} x={x(i)} y={H - 12} textAnchor="middle" className="fill-neutral-500 text-[11px]">
-                {p.label.length > 12 ? `${p.label.slice(0, 11)}…` : p.label}
+                {p.label.length > maxChars ? `${p.label.slice(0, maxChars - 1)}…` : p.label}
               </text>
             ) : null
           )}
@@ -254,6 +275,7 @@ export const AppChart: React.FC<{ view: ChartView; records: OfficeRecord[] }> = 
               tabIndex={0}
               aria-label={`${p.label}: ${p.value.toLocaleString()} ${measure}`}
               onMouseEnter={() => setHover(i)}
+              onClick={() => setHover(i)}
               onFocus={() => setHover(i)}
               onBlur={() => setHover(null)}
             />

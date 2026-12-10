@@ -40,7 +40,13 @@ const placeholders = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort(
 let problems = 0;
 for (const lang of languages) {
   const source = readFileSync(join(dictDir, `${lang}.ts`), 'utf8');
-  const dict = JSON.parse(source.slice(source.indexOf('= {') + 2, source.lastIndexOf('}') + 1));
+  // Whole-line comments group the entries and the last entry may end with a
+  // comma; JSON allows neither, so drop them.
+  const body = source
+    .slice(source.indexOf('= {') + 2, source.lastIndexOf('}') + 1)
+    .replace(/^\s*\/\/.*$/gm, '')
+    .replace(/,(\s*)\}$/, '$1}');
+  const dict = JSON.parse(body);
   const missing = [...keys.keys()].filter((k) => !(k in dict));
   const unused = Object.keys(dict).filter((k) => !keys.has(k));
   const broken = Object.entries(dict).filter(([k, v]) => keys.has(k) && placeholders(k) !== placeholders(v));

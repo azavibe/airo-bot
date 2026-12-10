@@ -82,6 +82,12 @@ app and the desktop app share one version number. A release is tagged
   says so.
 
 ### Fixed
+- **New record** on an app's chart view opened a form named after the chart
+  with only a Name field. It now opens the app's own form, titled "New
+  record".
+- Charts in apps keep readable labels on a phone (they used to shrink with
+  the chart), and every bar of a stage chart keeps its label.
+- Escape closes the phone's rooms drawer.
 - Sync with a desktop app checks a room or session that already exists
   under the same id belongs to the account before it accepts messages for
   it; a linked computer could otherwise add messages to someone else's room
@@ -128,6 +134,16 @@ app and the desktop app share one version number. A release is tagged
   and saving again replaces it.
 
 ### Changed
+- **Phones get a tidier layout on every page.** An app's header is two
+  rows: the title with **⋯** (Design, Add app, Reset layout, Archive,
+  Delete) and a round **+** for New record, then the views on one line
+  that scrolls. Its numbers sit two per row, Ask the team is one line, a
+  board shows one stage at a time, and a table is a list of rows with the
+  amount and stage on the right. The Apps page shows two columns of tiles.
+  Contacts puts its imports and export in **⋯**, Settings tabs scroll on
+  one line, the chat header shortens so the office's name fits, a bot's
+  settings fill the page, and the Schedule opens from the message bar's
+  menu.
 - **Sessions, on the server.** Every message in an office's chats now
   belongs to a session: a bot's job, a scheduled run, an approval, or a
   chat, which ends after three quiet hours. A bot answering in a session

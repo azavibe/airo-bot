@@ -26,7 +26,12 @@ interface Props {
   onConvert?: (record: OfficeRecord, toApp: string) => void;
   /** The fields a card shows (the app's `card_fields`); its title is one. */
   cardFields?: string[];
+  /** One stage (or as many as fit) at a time, swiped or picked by its dot:
+   *  the side panel and phones. */
   paged?: boolean;
+  /** Paged stages scroll inside a fixed height (the side panel); off, a
+   *  stage grows and the page scrolls (a phone's full screen). */
+  capHeight?: boolean;
 }
 
 const TITLE_KEYS = ['name', 'title', 'client', 'client_name', 'customer', 'subject', 'script_hook', 'caption', 'invoice_number'];
@@ -189,6 +194,7 @@ export const KanbanBoard: React.FC<Props> = ({
   onConvert,
   cardFields,
   paged = false,
+  capHeight = paged,
 }) => {
   const [over, setOver] = useState<string | null>(null);
   const stageOf = stageIn(columns);
@@ -292,10 +298,10 @@ export const KanbanBoard: React.FC<Props> = ({
         }}
         className="flex gap-3 w-full min-w-0 overflow-x-auto snap-x snap-mandatory no-scrollbar"
       >
-        {columns.map((c) => column(c, false))}
+        {columns.map((c) => column(c, !capHeight))}
       </div>
       {/* Dots for the stages; those in view are lit. All in view: none. */}
-      <div className={`flex items-center justify-center gap-1.5 ${lastPage === 0 ? 'hidden' : ''}`} role="tablist" aria-label="Stages">
+      <div className={`flex items-center justify-center gap-0.5 ${lastPage === 0 ? 'hidden' : ''}`} role="tablist" aria-label="Stages">
         {columns.map((c, i) => (
           <button
             key={c}
@@ -306,14 +312,18 @@ export const KanbanBoard: React.FC<Props> = ({
             title={`${c}: drop a card here to move it`}
             onClick={() => goTo(i)}
             {...dropOn(c)}
-            className={`rounded-full transition-all ${
-              over === c
-                ? 'w-4 h-4 bg-white/60'
-                : i >= page && i < page + perView
-                  ? 'w-5 h-2 bg-white/80'
-                  : 'w-2 h-2 bg-white/25 hover:bg-white/50'
-            }`}
-          />
+            className="group p-1.5 -m-0.5 flex items-center justify-center"
+          >
+            <span
+              className={`block rounded-full transition-all ${
+                over === c
+                  ? 'w-4 h-4 bg-white/60'
+                  : i >= page && i < page + perView
+                    ? 'w-5 h-2 bg-white/80'
+                    : 'w-2 h-2 bg-white/25 group-hover:bg-white/50'
+              }`}
+            />
+          </button>
         ))}
       </div>
     </div>
